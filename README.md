@@ -580,4 +580,640 @@ Kubernetes performs a rolling update to deploy the new application version while
 Finally, Slack or email notifications inform the team about pipeline and deployment status.
 This architecture automates the complete software delivery lifecycle and integrates code quality, security scanning, containerization and GitOps-based deployment.
 
+---
 
+# PART 3 — Practical Implementation
+
+## 25. Jenkins Master–Agent Architecture
+
+The first stage of the practical implementation is to configure a distributed Jenkins architecture using two AWS EC2 instances.
+
+| Jenkins Master (Controller) | Jenkins Agent (Worker) |
+|---|---|
+| Manages Jenkins jobs | Executes Jenkins jobs |
+| Hosts Jenkins dashboard | Executes build commands |
+| Schedules pipeline tasks | Performs Docker operations |
+| Manages credentials | Uses assigned credentials |
+| 0 Executors | 2 Executors |
+
+### Architecture
+
+```text
+Jenkins Master (AWS EC2)
+    |
+    |-- Ubuntu
+    |-- Java
+    |-- Jenkins
+    |-- 0 Executors
+    |
+    ↓ SSH (Port 22)
+    |
+Jenkins Agent (AWS EC2)
+    |
+    |-- Ubuntu
+    |-- Java
+    |-- Docker
+    |-- 2 Executors
+    |
+    ↓
+Execute CI/CD Pipeline
+```
+
+**Why?**
+
+To separate Jenkins job management from build execution, reduce the workload on the Master and improve scalability.
+
+## 26. Create Jenkins Master EC2 Instance
+
+Launch an EC2 instance with the following configuration:
+
+| Configuration | Value |
+|---|---|
+| Instance Name | Jenkins-Master |
+| Operating System | Ubuntu |
+| Instance Type | t2.micro |
+| Storage | 15 GB |
+| Key Pair | Jenkins key pair |
+
+### Security Group
+
+| Type | Port | Source |
+|---|---|---|
+| SSH | 22 | My IP |
+| Custom TCP | 8080 | My IP |
+
+**Why?**
+
+- Port 22 allows SSH access to the EC2 instance.
+- Port 8080 allows access to the Jenkins dashboard.
+
+## 27. Connect and Configure Jenkins Master
+
+Connect to the EC2 instance using SSH.
+
+```bash
+ssh -i "jenkins-key.pem" ubuntu@<MASTER_PUBLIC_IP>
+```
+
+Update the system:
+
+```bash
+sudo apt update
+sudo apt upgrade -y
+```
+
+Change the hostname:
+
+```bash
+sudo nano /etc/hostname
+```
+
+Set:
+
+```text
+jenkins-master
+```
+
+Reboot the instance:
+
+```bash
+sudo init 6
+```
+
+Reconnect and verify:
+
+```bash
+hostname
+```
+
+**Why?**
+
+To easily identify the Jenkins Master instance.
+
+## 28. Install Java on Jenkins Master
+
+```bash
+sudo apt install openjdk-17-jre -y
+```
+
+Verify:
+
+```bash
+java -version
+```
+
+**Why?**
+
+Jenkins is a Java-based application and requires a supported Java runtime.
+
+Java 17 is used in this lecture. The installed Java version must be compatible with the selected Jenkins version.
+
+## 29. Install Jenkins on Master
+
+Configure the official Jenkins package repository by following:
+
+https://www.jenkins.io/doc/book/installing/linux/
+
+Install Jenkins:
+
+```bash
+sudo apt update
+sudo apt install jenkins -y
+```
+
+Enable and start Jenkins:
+
+```bash
+sudo systemctl enable jenkins
+sudo systemctl start jenkins
+```
+
+Verify Jenkins status:
+
+```bash
+sudo systemctl status jenkins
+```
+
+**Why?**
+
+Jenkins is responsible for managing and automating CI/CD pipelines.
+
+## 30. Configure Jenkins Dashboard
+
+Access Jenkins using:
+
+```text
+http://<MASTER_PUBLIC_IP>:8080
+```
+
+Retrieve the initial administrator password:
+
+```bash
+sudo cat /var/lib/jenkins/secrets/initialAdminPassword
+```
+
+Complete the initial configuration:
+
+- Unlock Jenkins.
+- Install suggested plugins.
+- Create administrator account.
+- Start using Jenkins.
+
+## 31. Create Jenkins Agent EC2 Instance
+
+Launch a second EC2 instance.
+
+| Configuration | Value |
+|---|---|
+| Instance Name | Jenkins-Agent |
+| Operating System | Ubuntu |
+| Instance Type | t2.micro |
+| Storage | 15 GB |
+| Key Pair | Existing Jenkins key pair |
+
+### Security Group
+
+| Type | Port | Source |
+|---|---|---|
+| SSH | 22 | Jenkins Master Security Group |
+
+Temporarily allow SSH from My IP if direct access from the local computer is required during initial configuration.
+
+**Why?**
+
+The Jenkins Agent executes application builds and pipeline tasks assigned by the Master.
+
+## 32. Configure Jenkins Agent
+
+Connect to the Agent instance:
+
+```bash
+ssh -i "jenkins-key.pem" ubuntu@<AGENT_PUBLIC_IP>
+```
+
+Update the system:
+
+```bash
+sudo apt update
+sudo apt upgrade -y
+```
+
+Change hostname:
+
+```bash
+sudo nano /etc/hostname
+```
+
+Set:
+
+```text
+jenkins-agent
+```
+
+Reboot:
+
+```bash
+sudo init 6
+```
+
+Reconnect and verify:
+
+```bash
+hostname
+```
+
+## 33. Install Java on Jenkins Agent
+
+```bash
+sudo apt install openjdk-17-jre -y
+```
+
+Verify:
+
+```bash
+java -version
+```
+
+**Why?**
+
+The Jenkins Agent requires a compatible Java runtime to execute the Jenkins agent process.
+
+## 34. Install Docker on Jenkins Agent
+
+```bash
+sudo apt install docker.io -y
+```
+
+Start and enable Docker:
+
+```bash
+sudo systemctl start docker
+sudo systemctl enable docker
+```
+
+Add the Ubuntu user to the Docker group:
+
+```bash
+sudo usermod -aG docker ubuntu
+```
+
+Reboot:
+
+```bash
+sudo init 6
+```
+
+Reconnect and verify:
+
+```bash
+docker --version
+docker ps
+```
+
+**Why?**
+
+Docker is installed on the Agent because the Agent will execute Docker image build and push operations during the CI pipeline.
+
+Adding the Ubuntu user to the Docker group allows Docker commands to execute without sudo.
+
+**Security Note:** Docker group membership provides root-equivalent privileges.
+
+## 35. Configure SSH Authentication
+
+On the Jenkins Agent:
+
+```bash
+sudo nano /etc/ssh/sshd_config
+```
+
+Verify the following settings:
+
+```text
+PubkeyAuthentication yes
+AuthorizedKeysFile .ssh/authorized_keys
+```
+
+Validate and reload SSH:
+
+```bash
+sudo sshd -t
+sudo systemctl reload ssh
+```
+
+Verify:
+
+```bash
+sudo systemctl status ssh
+```
+
+**Why?**
+
+To allow the Jenkins Master to connect to the Agent using SSH key-based authentication.
+
+## 36. Generate SSH Key on Jenkins Master
+
+On the Master instance:
+
+```bash
+ssh-keygen -t ed25519
+```
+
+Verify generated keys:
+
+```bash
+ls -la ~/.ssh
+```
+
+Generated files:
+
+```text
+id_ed25519
+id_ed25519.pub
+```
+
+| Key | Purpose |
+|---|---|
+| id_ed25519 | Private key used for authentication |
+| id_ed25519.pub | Public key shared with the Agent |
+
+**Why?**
+
+To establish SSH key-based authentication between the Jenkins Master and Agent.
+
+## 37. Copy Master Public Key to Agent
+
+On Jenkins Master:
+
+```bash
+cat ~/.ssh/id_ed25519.pub
+```
+
+Copy the public key.
+
+On Jenkins Agent:
+
+```bash
+mkdir -p ~/.ssh
+chmod 700 ~/.ssh
+nano ~/.ssh/authorized_keys
+```
+
+Append the Master's public key without removing existing keys.
+
+Set permissions:
+
+```bash
+chmod 600 ~/.ssh/authorized_keys
+```
+
+**Why?**
+
+The authorized_keys file contains the public keys permitted to authenticate with the Agent.
+
+## 38. Verify Master-to-Agent SSH Connection
+
+From Jenkins Master:
+
+```bash
+ssh ubuntu@<AGENT_PRIVATE_IP>
+```
+
+Verify the hostname:
+
+```bash
+hostname
+```
+
+Expected output:
+
+```text
+jenkins-agent
+```
+
+Exit:
+
+```bash
+exit
+```
+
+**Why use Private IP?**
+
+To establish internal communication between both EC2 instances within the AWS VPC without requiring public IP communication.
+
+## 39. Disable Executors on Jenkins Master
+
+Navigate:
+
+```text
+Manage Jenkins
+    → Nodes
+    → Built-in Node
+    → Configure
+```
+
+Set:
+
+```text
+Number of Executors = 0
+```
+
+**Why?**
+
+The Master should manage and schedule jobs instead of executing application builds.
+
+## 40. Configure Jenkins Agent Node
+
+Navigate:
+
+```text
+Manage Jenkins
+    → Nodes
+    → New Node
+```
+
+Configure:
+
+| Configuration | Value |
+|---|---|
+| Node Name | Jenkins-Agent |
+| Type | Permanent Agent |
+| Number of Executors | 2 |
+| Remote Root Directory | /home/ubuntu |
+| Labels | Jenkins-Agent |
+| Usage | Use this node as much as possible |
+| Launch Method | Launch agents via SSH |
+| Host | Agent Private IP |
+
+**Executor:** An execution slot that allows Jenkins to execute a build or pipeline task.
+
+**Why two executors?**
+
+To allow the Jenkins Agent to execute up to two executor-requiring tasks concurrently, depending on available system resources.
+
+## 41. Configure SSH Credentials in Jenkins
+
+Retrieve the private key from Jenkins Master:
+
+```bash
+cat ~/.ssh/id_ed25519
+```
+
+Configure Jenkins credentials:
+
+| Configuration | Value |
+|---|---|
+| Kind | SSH Username with private key |
+| ID | Jenkins-Agent-SSH |
+| Username | ubuntu |
+| Private Key | Master SSH Private Key |
+| Passphrase | As configured during key generation |
+
+Select the credentials and configure verified SSH host key authentication.
+
+Save the configuration.
+
+**Why?**
+
+Jenkins uses these credentials to authenticate with the Agent and launch the Jenkins agent process.
+
+**Security Note:** Never commit private keys or Jenkins credentials to GitHub.
+
+## 42. Verify Jenkins Agent Connection
+
+Navigate:
+
+```text
+Manage Jenkins
+    → Nodes
+    → Jenkins-Agent
+```
+
+Expected status:
+
+```text
+Online
+```
+
+This indicates that the Jenkins Master has successfully connected to the Agent.
+
+## 43. Create Jenkins Test Pipeline
+
+Navigate:
+
+```text
+Jenkins Dashboard
+    → New Item
+    → test-pipeline
+    → Pipeline
+```
+
+Configure the pipeline:
+
+```groovy
+pipeline {
+    agent {
+        label 'Jenkins-Agent'
+    }
+
+    stages {
+        stage('Hello World') {
+            steps {
+                echo 'Hello from Jenkins Agent'
+                sh 'hostname'
+                sh 'java -version'
+                sh 'docker --version'
+            }
+        }
+    }
+}
+```
+
+Click:
+
+```text
+Apply → Save → Build Now
+```
+
+**Why?**
+
+To verify that Jenkins can successfully execute pipeline tasks on the Agent instead of the Master.
+
+## 44. Verify Pipeline Execution
+
+Open the Jenkins Console Output.
+
+Expected output:
+
+```text
+Hello from Jenkins Agent
+
+jenkins-agent
+
+openjdk version "17..."
+
+Docker version ...
+
+Finished: SUCCESS
+```
+
+Successful execution verifies:
+
+- Master-to-Agent connectivity.
+- Pipeline execution on Agent.
+- Java installation.
+- Docker installation.
+
+## 45. Install Required Jenkins Plugins
+
+Navigate:
+
+```text
+Manage Jenkins
+    → Plugins
+    → Available Plugins
+```
+
+| Plugin | Purpose |
+|---|---|
+| Pipeline | Create CI/CD pipelines |
+| Git | Git repository integration |
+| GitHub | GitHub integration |
+| Maven Integration | Maven build integration |
+| SonarQube Scanner | Static code analysis |
+| Docker Pipeline | Docker pipeline operations |
+| SSH Build Agents | Launch agents through SSH |
+| SSH Agent | SSH support in pipeline tasks |
+| Credentials Binding | Secure credential handling |
+
+## 46. Jenkins Master–Agent Complete Workflow
+
+```text
+Developer
+    ↓
+Jenkins Master
+    ↓
+Schedule Pipeline Job
+    ↓
+Select Agent using Label
+    ↓
+SSH Connection
+    ↓
+Jenkins Agent
+    ↓
+Execute Pipeline Stages
+    ↓
+Return Build Status
+    ↓
+Jenkins Console Output
+```
+
+## 47. Interview Explanation — Jenkins Master–Agent Setup
+
+After completing and verifying the setup, it can be explained as follows:
+I configured a distributed Jenkins Master–Agent architecture using two Ubuntu EC2 instances on AWS.On the Master instance,
+I installed Java and Jenkins to manage and schedule pipeline jobs.
+On the Agent instance, I installed Java and Docker to execute build and containerization tasks.
+I configured SSH key-based authentication between the Master and Agent using private IP communication.
+I disabled executors on the Master and configured two executors on the Agent to separate job management from build execution.
+Finally, I created a test pipeline using the Jenkins Agent label and verified successful execution through the Jenkins Console Output.
+This architecture reduces the workload on the Jenkins Master and provides the foundation for distributed CI/CD pipeline execution.
