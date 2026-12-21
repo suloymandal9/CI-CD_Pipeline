@@ -3,7 +3,6 @@
 ## 1. Project Overview
 
 The objective of this project is to build a complete automated CI/CD pipeline for a Java Spring Boot application using Jenkins, Maven, SonarQube, Docker, Trivy, Kubernetes, AWS EKS and ArgoCD.
-
 Whenever a developer pushes changes to GitHub, the pipeline automatically builds, tests, analyzes, containerizes, scans and deploys the application to AWS EKS using the GitOps approach.
 
 **Project Status:** Architecture and theoretical understanding completed. Practical implementation pending.
@@ -147,13 +146,9 @@ Example Dockerfile:
 
 ```dockerfile
 FROM eclipse-temurin:17-jre
-
 WORKDIR /app
-
 COPY target/employee-service.jar app.jar
-
 EXPOSE 8080
-
 ENTRYPOINT ["java", "-jar", "app.jar"]
 ```
 
@@ -188,7 +183,6 @@ Each Docker image is tagged using the Jenkins CI build number.
 **Why?**
 
 Docker Hub acts as a centralized container image registry from which Kubernetes can pull application images.
-
 Versioned image tags help with release tracking and application rollback.
 
 ## 10. Container Security Scanning using Trivy
@@ -375,7 +369,6 @@ Jenkins does not directly deploy the application to Kubernetes in this architect
 ## 15. Configure ArgoCD
 
 ArgoCD is a declarative GitOps continuous delivery tool for Kubernetes.
-
 ArgoCD continuously monitors the GitOps repository and compares the desired state in GitHub with the actual state running in the Kubernetes cluster.
 
 Example:
@@ -405,7 +398,6 @@ To automatically synchronize application deployments with the configuration stor
 ## 16. Deploy Application on AWS EKS
 
 Amazon Elastic Kubernetes Service (EKS) is an AWS-managed Kubernetes service used to deploy and manage containerized applications.
-
 AWS manages the Kubernetes control plane, while application containers run on configured compute resources such as EC2 worker nodes.
 
 ```text
@@ -485,13 +477,11 @@ Pod 2 → Version 2
 **Why?**
 
 To deploy a new application version while minimizing downtime.
-
 Proper readiness probes, sufficient resources and rolling update configuration help achieve zero-downtime deployments.
 
 ## 19. Application Rollback
 
 Suppose application version 3 contains a production issue.
-
 The deployment manifest can be reverted to the previous stable version.
 
 ```yaml
@@ -512,13 +502,9 @@ Example notification:
 
 ```text
 Application: Employee Service
-
 Build Number: 5
-
 Docker Image: employee-service:5
-
 Environment: AWS EKS
-
 Deployment Status: Successful
 ```
 
@@ -583,85 +569,15 @@ ArgoCD → Deploys the application release
 # 24. Interview Explanation
 
 The following explanation can be used after completing the practical implementation.
-
 I implemented an end-to-end CI/CD pipeline for a Java Spring Boot application using Jenkins, Maven, SonarQube, Docker, Trivy, ArgoCD and AWS EKS.
-
 Whenever a developer pushes changes to the GitHub application repository, a webhook automatically triggers the Jenkins CI pipeline.
-
 Jenkins pulls the latest source code, builds and tests the application using Maven and generates a JAR artifact. After that, SonarQube performs static code analysis to identify bugs, security vulnerabilities and code quality issues.
-
 Jenkins then builds a Docker image, tags it using the build number and pushes it to Docker Hub. Trivy is integrated to scan the Docker image for known security vulnerabilities.
-
 Once the CI pipeline completes successfully, Jenkins automatically triggers the CD pipeline.
-
 The CD pipeline updates the Docker image tag inside the Kubernetes deployment YAML file and pushes the updated manifest to a separate GitOps repository.
-
 ArgoCD continuously monitors the GitOps repository and automatically synchronizes the updated Kubernetes manifests with the AWS EKS cluster.
-
 Kubernetes performs a rolling update to deploy the new application version while minimizing downtime.
-
 Finally, Slack or email notifications inform the team about pipeline and deployment status.
-
 This architecture automates the complete software delivery lifecycle and integrates code quality, security scanning, containerization and GitOps-based deployment.
 
-# 25. Practical Implementation Checklist
 
-## Phase 1 — Infrastructure Setup
-
-- [ ] Prepare Spring Boot application
-- [ ] Create GitHub application repository
-- [ ] Launch AWS EC2 instance
-- [ ] Configure IAM and networking
-- [ ] Install Java, Git, Maven and Docker
-- [ ] Install and configure Jenkins
-
-## Phase 2 — Continuous Integration
-
-- [ ] Configure GitHub webhook
-- [ ] Create Jenkins CI pipeline
-- [ ] Configure Maven build and testing
-- [ ] Install and integrate SonarQube
-- [ ] Configure SonarQube Quality Gate
-- [ ] Create Dockerfile
-- [ ] Build and tag Docker image
-- [ ] Configure Docker Hub credentials
-- [ ] Integrate Trivy security scanning
-- [ ] Push Docker image to Docker Hub
-
-## Phase 3 — Kubernetes and AWS EKS
-
-- [ ] Install AWS CLI
-- [ ] Install kubectl
-- [ ] Install eksctl
-- [ ] Create AWS EKS cluster
-- [ ] Configure worker nodes
-- [ ] Create deployment.yaml
-- [ ] Create service.yaml
-- [ ] Verify application deployment
-
-## Phase 4 — Continuous Deployment and GitOps
-
-- [ ] Create GitOps repository
-- [ ] Install ArgoCD
-- [ ] Connect ArgoCD with GitOps repository
-- [ ] Configure automatic synchronization
-- [ ] Create Jenkins CD pipeline
-- [ ] Configure automatic image tag updates
-- [ ] Configure CI-to-CD pipeline triggering
-- [ ] Verify automated application deployment
-
-## Phase 5 — Testing and Monitoring
-
-- [ ] Configure Slack or email notifications
-- [ ] Test complete CI/CD pipeline
-- [ ] Test pipeline failure scenarios
-- [ ] Verify rolling updates
-- [ ] Test application rollback
-- [ ] Verify application health
-- [ ] Clean up unused AWS resources
-
----
-
-# Conclusion
-
-This project demonstrates a complete DevOps workflow using CI/CD automation, containerization, security scanning, Kubernetes orchestration, AWS cloud infrastructure and GitOps-based application deployment.
