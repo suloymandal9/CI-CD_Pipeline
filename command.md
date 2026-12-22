@@ -1,3 +1,5 @@
+## Jenkins Master–Agent Architecture
+
 ## Ubuntu system setup
 sudo apt update
 sudo apt upgrade -y
