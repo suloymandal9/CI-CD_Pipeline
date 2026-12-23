@@ -1217,3 +1217,597 @@ I configured SSH key-based authentication between the Master and Agent using pri
 I disabled executors on the Master and configured two executors on the Agent to separate job management from build execution.
 Finally, I created a test pipeline using the Jenkins Agent label and verified successful execution through the Jenkins Console Output.
 This architecture reduces the workload on the Jenkins Master and provides the foundation for distributed CI/CD pipeline execution.
+
+
+---
+
+
+---
+
+# PART 4 — Jenkins CI Pipeline Implementation
+
+## 48. Install Required Jenkins Plugins
+
+After configuring the Jenkins Master–Agent architecture, install the required plugins for application building and testing.
+
+Navigate:
+
+```text
+Manage Jenkins
+    → Plugins
+    → Available Plugins
+```
+
+Install the following plugins if they are not already installed:
+
+| Plugin | Purpose |
+|---|---|
+| Maven Integration | Integrates Maven with Jenkins |
+| Pipeline Maven Integration | Supports Maven operations inside Jenkins pipelines |
+| Eclipse Temurin Installer | Automatically installs and configures JDK versions |
+| Workspace Cleanup | Cleans the Jenkins workspace using cleanWs() |
+
+**Why?**
+
+To configure the required build tools and execute Java application builds through Jenkins pipelines.
+
+## 49. Configure Maven Installation in Jenkins
+
+Navigate:
+
+```text
+Manage Jenkins
+    → Tools
+    → Maven Installations
+    → Add Maven
+```
+
+Configure:
+
+| Configuration | Value |
+|---|---|
+| Name | Maven3 |
+| Install Automatically | Enable |
+| Version | Required Maven version |
+
+Click Apply and Save.
+The configured Maven name will be referenced inside the Jenkinsfile.
+
+```groovy
+tools {
+    maven 'Maven3'
+}
+```
+
+**Why?**
+
+Jenkins can automatically install and configure Maven on the Agent without manually installing it on every build server.
+Maven is responsible for compiling, testing and packaging the Java application.
+
+## 50. Configure JDK Installation in Jenkins
+
+Navigate:
+
+```text
+Manage Jenkins
+    → Tools
+    → JDK Installations
+    → Add JDK
+```
+
+Configure:
+
+| Configuration | Value |
+|---|---|
+| Name | Java17 |
+| Install Automatically | Enable |
+| Installer | Install from adoptium.net |
+| JDK Version | 17.0.5+8 (lecture version) |
+
+Click Apply and Save.
+
+Reference the configured JDK inside the Jenkinsfile:
+
+```groovy
+tools {
+    jdk 'Java17'
+}
+```
+
+**Why?**
+
+The JDK provides the Java compiler and runtime required to build and test the Java application.
+For practical use, select a currently supported Java 17 patch version rather than the older lecture version.
+
+### JRE vs JDK in Jenkins
+
+| JRE | JDK |
+|---|---|
+| Runs Java applications | Develops, compiles and runs Java applications |
+| Runs the Jenkins Agent process | Builds the Java application |
+| Does not include Java compiler | Includes Java compiler |
+
+## 51. Generate GitHub Personal Access Token
+
+Navigate to GitHub:
+
+```text
+GitHub
+    → Settings
+    → Developer Settings
+    → Personal Access Tokens
+    → Tokens (classic)
+    → Generate New Token
+```
+
+Configure:
+
+| Configuration | Value |
+|---|---|
+| Token Name | Jenkins-GitHub |
+| Expiration | Required expiration period |
+| Repository Permission | repo, if private repository access is required |
+
+Generate the token and store it securely.
+
+**Why?**
+
+Jenkins requires authentication to access private GitHub repositories and perform authorized Git operations.
+
+A Personal Access Token (PAT) acts as an authentication credential instead of using the GitHub account password.
+
+**Security Note:** Never expose the GitHub token or commit it to the GitHub repository. Prefer narrowly scoped permissions wherever possible.
+
+## 52. Configure GitHub Credentials in Jenkins
+
+Navigate:
+
+```text
+Manage Jenkins
+    → Credentials
+    → System
+    → Global Credentials
+    → Add Credentials
+```
+
+Configure:
+
+| Configuration | Value |
+|---|---|
+| Kind | Username with password |
+| Username | GitHub username |
+| Password | GitHub Personal Access Token |
+| ID | github |
+| Description | GitHub Credentials |
+
+Click Create.
+
+The credential ID will be referenced inside the Jenkins pipeline.
+
+```groovy
+credentialsId: 'github'
+```
+
+**Why?**
+
+Jenkins Credentials securely stores authentication information and allows pipelines to access GitHub without hardcoding usernames and tokens inside the Jenkinsfile.
+
+## 53. Create Jenkinsfile in Application Repository
+
+Open the Register App GitHub application repository.
+Create a new file named:
+
+```text
+Jenkinsfile
+```
+
+Application repository structure:
+
+```text
+Register-App/
+├── src/
+├── pom.xml
+└── Jenkinsfile
+```
+
+**What is a Jenkinsfile?**
+
+A Jenkinsfile is a text file containing the definition of a Jenkins pipeline.
+
+It defines:
+
+- Jenkins Agent
+- Required tools
+- Pipeline stages
+- Build commands
+- Testing commands
+- Deployment operations
+
+**Why?**
+
+To manage CI/CD pipeline configuration alongside application source code using version control.
+This approach is known as Pipeline as Code.
+
+## 54. Define Jenkins Agent in Pipeline
+
+```groovy
+pipeline {
+    agent {
+        label 'Jenkins-Agent'
+    }
+}
+```
+
+**Why?**
+
+The Agent label instructs Jenkins to execute the pipeline on the configured Jenkins Agent instead of the Jenkins Master.
+
+The label must match the label configured during the Master–Agent setup.
+
+```text
+Jenkins Master
+      ↓
+Schedule Pipeline
+      ↓
+Jenkins-Agent
+      ↓
+Execute Pipeline
+```
+
+## 55. Configure Maven and JDK in Jenkinsfile
+
+```groovy
+tools {
+    jdk 'Java17'
+    maven 'Maven3'
+}
+```
+
+**Why?**
+
+The tools block instructs Jenkins to make the configured JDK and Maven installations available in the pipeline execution environment.
+
+| Tool Name | Purpose |
+|---|---|
+| Java17 | Compile and run Java application |
+| Maven3 | Build, test and package application |
+
+These names must exactly match the names configured under Manage Jenkins → Tools.
+
+## 56. Stage 1 — Cleanup Workspace
+
+```groovy
+stage('Cleanup Workspace') {
+    steps {
+        cleanWs()
+    }
+}
+```
+
+**What is a Jenkins Workspace?**
+
+A workspace is a directory on the Jenkins Agent where application source code, generated artifacts and build-related files are stored.
+
+**Why?**
+
+To remove files from previous builds and ensure that the current pipeline starts with a clean workspace.
+
+The cleanWs() function is provided by the Workspace Cleanup plugin.
+
+## 57. Stage 2 — Checkout from SCM
+
+```groovy
+stage('Checkout from SCM') {
+    steps {
+        git branch: 'main',
+            credentialsId: 'github',
+            url: 'https://github.com/YOUR_USERNAME/Register-App.git'
+    }
+}
+```
+
+**What is SCM?**
+
+SCM stands for Source Code Management.
+
+Git and GitHub are used to manage application source code and track changes.
+
+**Why?**
+
+Jenkins needs to pull the latest application source code from the GitHub repository before building and testing the application.
+
+| Parameter | Purpose |
+|---|---|
+| branch | Specifies the GitHub branch |
+| credentialsId | References stored GitHub credentials |
+| url | Specifies the application repository |
+
+## 58. Stage 3 — Build Application using Maven
+
+```groovy
+stage('Build Application') {
+    steps {
+        sh 'mvn clean package'
+    }
+}
+```
+
+The Maven command performs the following operations:
+
+| Operation | Purpose |
+|---|---|
+| clean | Removes previous Maven build files |
+| compile | Compiles Java source code |
+| test | Executes configured unit tests |
+| package | Generates the application artifact |
+
+The generated artifact is stored inside the target directory.
+
+```text
+Register-App/
+├── src/
+├── pom.xml
+├── Jenkinsfile
+└── target/
+    └── register-app.jar
+```
+
+The actual artifact name depends on the Maven pom.xml configuration.
+
+**Why?**
+
+To compile the application and generate a deployable artifact.
+
+## 59. Stage 4 — Test Application
+
+```groovy
+stage('Test Application') {
+    steps {
+        sh 'mvn test'
+    }
+}
+```
+
+**Why?**
+
+To execute the configured unit tests and verify application functionality before proceeding to subsequent CI pipeline stages.
+
+If the tests fail, Maven returns a non-zero exit code, causing Jenkins to fail the stage.
+
+**Important:** The mvn clean package command already executes configured unit tests. The separate mvn test stage follows the lecture but may repeat test execution.
+
+## 60. Complete Jenkinsfile
+
+```groovy
+pipeline {
+    agent {
+        label 'Jenkins-Agent'
+    }
+
+    tools {
+        jdk 'Java17'
+        maven 'Maven3'
+    }
+
+    options {
+        skipDefaultCheckout()
+    }
+
+    stages {
+
+        stage('Cleanup Workspace') {
+            steps {
+                cleanWs()
+            }
+        }
+
+        stage('Checkout from SCM') {
+            steps {
+                git branch: 'main',
+                    credentialsId: 'github',
+                    url: 'https://github.com/YOUR_USERNAME/Register-App.git'
+            }
+        }
+
+        stage('Build Application') {
+            steps {
+                sh 'mvn clean package'
+            }
+        }
+
+        stage('Test Application') {
+            steps {
+                sh 'mvn test'
+            }
+        }
+    }
+}
+```
+
+The skipDefaultCheckout() option prevents Jenkins from automatically checking out application source code before the explicitly defined cleanup and checkout stages.
+
+Replace the example repository URL with the actual GitHub application repository URL.
+
+Commit and save the Jenkinsfile in the main branch.
+
+## 61. Create Jenkins CI Pipeline Job
+
+Navigate:
+
+```text
+Jenkins Dashboard
+    → New Item
+```
+
+Configure:
+
+| Configuration | Value |
+|---|---|
+| Job Name | register-app-ci |
+| Job Type | Pipeline |
+
+Click OK.
+
+**Why?**
+
+This Jenkins job will execute the CI pipeline defined inside the application's Jenkinsfile.
+
+## 62. Configure Build Discarder
+
+Under the Jenkins job configuration, enable:
+
+```text
+Discard Old Builds
+```
+
+Configure:
+
+| Configuration | Value |
+|---|---|
+| Strategy | Log Rotation |
+| Max Number of Builds to Keep | 2 |
+
+**Why?**
+
+To automatically remove older build records and reduce unnecessary Jenkins disk storage consumption.
+
+Only the configured number of recent build records will be retained, subject to Jenkins retention rules.
+
+## 63. Configure Pipeline Script from SCM
+
+Under the Pipeline section, configure:
+
+| Configuration | Value |
+|---|---|
+| Definition | Pipeline script from SCM |
+| SCM | Git |
+| Repository URL | Register App GitHub repository URL |
+| Credentials | github |
+| Branch Specifier | */main |
+| Script Path | Jenkinsfile |
+
+Click Apply and Save.
+
+**Why?**
+
+Instead of manually writing the pipeline script inside the Jenkins dashboard, Jenkins retrieves the Jenkinsfile directly from the GitHub repository.
+
+This allows pipeline changes to be tracked and managed through Git.
+
+### Pipeline Script vs Pipeline Script from SCM
+
+| Pipeline Script | Pipeline Script from SCM |
+|---|---|
+| Written inside Jenkins dashboard | Stored inside GitHub repository |
+| Managed through Jenkins UI | Managed through Git version control |
+| Suitable for simple testing | Suitable for version-controlled CI/CD pipelines |
+
+## 64. Execute Jenkins CI Pipeline
+
+Navigate:
+
+```text
+Jenkins Dashboard
+    → register-app-ci
+    → Build Now
+```
+
+Jenkins performs the following operations:
+
+```text
+Read Jenkinsfile from GitHub
+            ↓
+Allocate Jenkins Agent
+            ↓
+Configure JDK and Maven
+            ↓
+Cleanup Workspace
+            ↓
+Checkout Source Code
+            ↓
+Build Application
+            ↓
+Test Application
+            ↓
+CI Build Status
+```
+
+**Why?**
+
+To verify that the initial CI pipeline can successfully retrieve, build and test the Java application.
+
+At this stage, the pipeline is triggered manually using Build Now. GitHub webhook integration will be configured separately.
+
+## 65. Verify Jenkins Pipeline Execution
+
+Open:
+
+```text
+register-app-ci
+    → Build Number
+    → Console Output
+```
+
+Expected output:
+
+```text
+Cleanup Workspace        SUCCESS
+Checkout from SCM        SUCCESS
+Build Application        SUCCESS
+Test Application         SUCCESS
+
+BUILD SUCCESS
+
+Finished: SUCCESS
+```
+
+Successful execution confirms:
+
+- Jenkins can access the GitHub repository.
+- The Jenkinsfile can be retrieved successfully.
+- The pipeline executes on Jenkins Agent.
+- JDK and Maven are configured correctly.
+- Workspace cleanup is working.
+- Application source code checkout is successful.
+- Application artifact is generated.
+- Configured unit tests pass.
+
+## 66. Complete CI Pipeline Workflow — Current Implementation
+
+```text
+GitHub Application Repository
+            ↓
+        Jenkinsfile
+            ↓
+      Jenkins CI Job
+            ↓
+      Jenkins Master
+            ↓
+      Jenkins Agent
+            ↓
+      JDK 17 + Maven
+            ↓
+      Cleanup Workspace
+            ↓
+      Checkout from SCM
+            ↓
+      Build Application
+            ↓
+      Test Application
+            ↓
+      Build Successful
+```
+
+## 67. Interview Explanation — Jenkins CI Pipeline
+
+After completing and verifying the practical implementation:
+After configuring the Jenkins Master–Agent architecture, I configured Maven and JDK 17 under Jenkins Global Tool Configuration.
+I generated a GitHub Personal Access Token and securely stored it inside Jenkins Credentials to authenticate with the application repository.
+I created a Jenkinsfile inside the GitHub application repository and implemented the Pipeline as Code approach.
+Inside the Jenkinsfile, I configured the Jenkins Agent label, JDK and Maven tools, and defined four pipeline stages: workspace cleanup, source code checkout, application build and application testing.
+I created a Jenkins CI job named register-app-ci and configured Pipeline Script from SCM so that Jenkins could retrieve the Jenkinsfile directly from GitHub.
+I also configured build retention to keep two recent builds and reduce unnecessary disk usage.
+Finally, I manually triggered the CI pipeline and verified successful application building and testing through the Jenkins Console Output.
+This provides the foundation for integrating SonarQube, Docker, Trivy and automated deployment in the upcoming pipeline stages.
+
+---
