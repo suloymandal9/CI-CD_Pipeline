@@ -1810,4 +1810,1054 @@ I also configured build retention to keep two recent builds and reduce unnecessa
 Finally, I manually triggered the CI pipeline and verified successful application building and testing through the Jenkins Console Output.
 This provides the foundation for integrating SonarQube, Docker, Trivy and automated deployment in the upcoming pipeline stages.
 
+
+I checked both of your uploaded files.
+
+- **Existing GitHub note:** Ends at Section 67 — Interview Explanation — Jenkins CI Pipeline.
+- **New lecture note:** SonarQube Server Setup on AWS EC2, including PostgreSQL, Java 17, Linux kernel tuning, service configuration and dashboard access.
+
+
+\# PART 5 — SonarQube Server Setup on AWS EC2\
+\
+\## 68. Introduction to SonarQube\
+\
+SonarQube is a static code analysis tool used to analyze application source code for quality and security issues.\
+\
+SonarQube helps identify:\
+\
+\- Bugs\
+\- Code smells\
+\- Security vulnerabilities\
+\- Duplicate code\
+\- Maintainability issues\
+\- Insufficient test coverage\
+\
+\*\*Why?\*\*\
+\
+To improve application code quality and prevent code that does not meet the required quality standards from progressing through the CI/CD pipeline.\
+\
+\### SonarQube Position in CI Pipeline\
+\
+\`\`\`text\
+GitHub Application Repository\
+&#x20;           ↓\
+Jenkins CI Pipeline\
+&#x20;           ↓\
+Source Code Checkout\
+&#x20;           ↓\
+Maven Build\
+&#x20;           ↓\
+Application Testing\
+&#x20;           ↓\
+SonarQube Analysis\
+&#x20;           ↓\
+Quality Gate\
+&#x20;           ↓\
+Docker Image Build\
+&#x20;           ↓\
+Trivy Security Scan\
+&#x20;           ↓\
+Docker Hub\
+\`\`\`\
+\
+\## 69. Create SonarQube EC2 Instance\
+\
+Launch a separate EC2 instance to host the SonarQube server.\
+\
+Navigate:\
+\
+\`\`\`text\
+AWS Console\
+&#x20;   → EC2\
+&#x20;   → Instances\
+&#x20;   → Launch Instance\
+\`\`\`\
+\
+Configure:\
+\
+\| Configuration | Value |\
+\|---|---|\
+\| Instance Name | SonarQube-Ubuntu |\
+\| Operating System | Ubuntu Server |\
+\| Instance Type | t3.medium |\
+\| Storage | 15 GB |\
+\| Key Pair | Existing key pair |\
+\
+\### Security Group Configuration\
+\
+\| Type | Port | Source |\
+\|---|---|---|\
+\| SSH | 22 | My IP |\
+\| Custom TCP | 9000 | My IP |\
+\| Custom TCP | 9000 | Jenkins Agent Security Group |\
+\
+\*\*Why use t3.medium?\*\*\
+\
+SonarQube uses Elasticsearch internally for indexing and searching analysis data. Both SonarQube and PostgreSQL require sufficient memory and CPU resources.\
+\
+A t2.micro instance may not provide sufficient resources to run these services together.\
+\
+\*\*Why port 9000?\*\*\
+\
+SonarQube's web interface and API listen on port 9000 by default.\
+\
+The Jenkins Agent also requires access to this port when SonarQube integration is configured.\
+\
+\## 70. SonarQube Server Architecture\
+\
+\`\`\`text\
+Jenkins Master (AWS EC2)\
+&#x20;           ↓\
+Jenkins Agent (AWS EC2)\
+&#x20;           |\
+&#x20;           \|-- Maven Build\
+&#x20;           \|-- Application Testing\
+&#x20;           \|-- SonarQube Scanner (planned)\
+&#x20;           |\
+&#x20;           ↓ Port 9000\
+SonarQube Server (AWS EC2)\
+&#x20;           |\
+&#x20;           \|-- Java 17\
+&#x20;           \|-- SonarQube\
+&#x20;           \|-- Elasticsearch\
+&#x20;           |\
+&#x20;           ↓ Port 5432\
+&#x20;      PostgreSQL\
+\`\`\`\
+\
+\| Component | Purpose |\
+\|---|---|\
+\| Jenkins Master | Manages and schedules pipeline jobs |\
+\| Jenkins Agent | Executes build, test and analysis tasks |\
+\| SonarQube | Processes and reports code quality analysis |\
+\| Elasticsearch | Handles internal indexing and searching |\
+\| PostgreSQL | Stores persistent SonarQube data |\
+\
+\*\*Why use a separate EC2 instance?\*\*\
+\
+To separate code analysis workloads from Jenkins build operations and avoid unnecessary resource consumption on the Jenkins Master and Agent.\
+\
+\## 71. Connect to SonarQube EC2 Instance\
+\
+Connect using SSH:\
+\
+\`\`\`bash\
+ssh -i "jenkins-key.pem" ubuntu@\<SONARQUBE_PUBLIC_IP>\
+\`\`\`\
+\
+Update Ubuntu:\
+\
+\`\`\`bash\
+sudo apt update\
+sudo apt upgrade -y\
+\`\`\`\
+\
+\| Command | Purpose |\
+\|---|---|\
+\| apt update | Updates available package information |\
+\| apt upgrade | Updates installed software packages |\
+\
+\*\*Why?\*\*\
+\
+To prepare the Ubuntu server before installing SonarQube and its required dependencies.\
+\
+\## 72. Install PostgreSQL Database\
+\
+PostgreSQL is an open-source relational database management system.\
+\
+SonarQube uses PostgreSQL to store:\
+\
+\- Project information\
+\- Code analysis results\
+\- User information\
+\- Quality Gate configurations\
+\- Application settings\
+\
+\### Add PostgreSQL Repository\
+\
+\`\`\`bash\
+sudo sh -c 'echo "deb http\://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'\
+\`\`\`\
+\
+Add the repository signing key:\
+\
+\`\`\`bash\
+wget -qO- https\://www\.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc\
+\`\`\`\
+\
+Update package information:\
+\
+\`\`\`bash\
+sudo apt update\
+\`\`\`\
+\
+Install PostgreSQL:\
+\
+\`\`\`bash\
+sudo apt-get -y install postgresql postgresql-contrib\
+\`\`\`\
+\
+Enable PostgreSQL:\
+\
+\`\`\`bash\
+sudo systemctl enable postgresql\
+\`\`\`\
+\
+Start PostgreSQL:\
+\
+\`\`\`bash\
+sudo systemctl start postgresql\
+\`\`\`\
+\
+Verify:\
+\
+\`\`\`bash\
+sudo systemctl status postgresql\
+\`\`\`\
+\
+Expected status:\
+\
+\`\`\`text\
+Active: active (running)\
+\`\`\`\
+\
+\*\*Why?\*\*\
+\
+PostgreSQL provides persistent storage for SonarQube's application data and analysis results.\
+\
+\*\*Compatibility Note:\*\* These repository commands follow the lecture. Installing PostgreSQL without specifying a version may install a newer version that is incompatible with SonarQube 9.9. Verify compatibility and select a supported PostgreSQL version before installation.\
+\
+\## 73. Create PostgreSQL Database and User\
+\
+Switch to the PostgreSQL administrator account:\
+\
+\`\`\`bash\
+sudo -iu postgres\
+\`\`\`\
+\
+Create a dedicated database user:\
+\
+\`\`\`bash\
+createuser sonar\
+\`\`\`\
+\
+Open PostgreSQL shell:\
+\
+\`\`\`bash\
+psql\
+\`\`\`\
+\
+Configure the database user password:\
+\
+\`\`\`sql\
+ALTER USER sonar WITH ENCRYPTED PASSWORD '\<STRONG_PASSWORD>';\
+\`\`\`\
+\
+Create the SonarQube database:\
+\
+\`\`\`sql\
+CREATE DATABASE sonarqube OWNER sonar;\
+\`\`\`\
+\
+Grant database privileges:\
+\
+\`\`\`sql\
+GRANT ALL PRIVILEGES ON DATABASE sonarqube TO sonar;\
+\`\`\`\
+\
+Exit PostgreSQL:\
+\
+\`\`\`sql\
+\q\
+\`\`\`\
+\
+Exit the PostgreSQL user:\
+\
+\`\`\`bash\
+exit\
+\`\`\`\
+\
+\### Database Configuration\
+\
+\| Configuration | Value |\
+\|---|---|\
+\| Database Engine | PostgreSQL |\
+\| Database Name | sonarqube |\
+\| Database User | sonar |\
+\| Database Password | Configured password |\
+\| Database Port | 5432 |\
+\| Database Host | localhost |\
+\
+\*\*Why create a separate database user?\*\*\
+\
+To allow SonarQube to access its own database without using the PostgreSQL administrator account.\
+\
+This follows the principle of least privilege.\
+\
+\## 74. Install Java 17 on SonarQube Server\
+\
+SonarQube requires a compatible Java runtime to execute its server processes.\
+\
+The lecture uses Eclipse Temurin JDK 17.\
+\
+Switch to root:\
+\
+\`\`\`bash\
+sudo bash\
+\`\`\`\
+\
+Create the keyrings directory if required:\
+\
+\`\`\`bash\
+mkdir -p /etc/apt/keyrings\
+\`\`\`\
+\
+Download the Adoptium repository key:\
+\
+\`\`\`bash\
+wget -O - https\://packages.adoptium.net/artifactory/api/gpg/key/public | tee /etc/apt/keyrings/adoptium.asc\
+\`\`\`\
+\
+Add the Adoptium repository:\
+\
+\`\`\`bash\
+echo "deb [signed-by=/etc/apt/keyrings/adoptium.asc] https\://packages.adoptium.net/artifactory/deb $(awk -F= '/^VERSION_CODENAME/{print$2}' /etc/os-release) main" | tee /etc/apt/sources.list.d/adoptium.list\
+\`\`\`\
+\
+Update package information:\
+\
+\`\`\`bash\
+apt update\
+\`\`\`\
+\
+Install Java 17:\
+\
+\`\`\`bash\
+apt install temurin-17-jdk -y\
+\`\`\`\
+\
+Select the Java version if multiple versions are installed:\
+\
+\`\`\`bash\
+update-alternatives --config java\
+\`\`\`\
+\
+Verify:\
+\
+\`\`\`bash\
+java --version\
+\`\`\`\
+\
+Exit root:\
+\
+\`\`\`bash\
+exit\
+\`\`\`\
+\
+\*\*Why?\*\*\
+\
+SonarQube is a Java-based application and requires a compatible Java runtime.\
+\
+Java 17 is used for the SonarQube 9.9 lecture configuration.\
+\
+\## 75. Configure Linux File and Process Limits\
+\
+SonarQube uses Elasticsearch internally, which requires sufficient Linux system resources.\
+\
+Open the configuration file:\
+\
+\`\`\`bash\
+sudo vim /etc/security/limits.conf\
+\`\`\`\
+\
+Add:\
+\
+\`\`\`text\
+sonar    -    nofile    131072\
+sonar    -    nproc     8192\
+\`\`\`\
+\
+\| Parameter | Purpose |\
+\|---|---|\
+\| nofile | Maximum number of open file descriptors |\
+\| nproc | Maximum number of processes or threads |\
+\| sonar | Dedicated SonarQube Linux service user |\
+\
+\*\*Why?\*\*\
+\
+To provide sufficient file descriptor and process limits for SonarQube and Elasticsearch operations.\
+\
+The username must match the Linux service account created during SonarQube installation.\
+\
+\## 76. Configure Linux Kernel Parameters\
+\
+Open:\
+\
+\`\`\`bash\
+sudo vim /etc/sysctl.conf\
+\`\`\`\
+\
+Configure:\
+\
+\`\`\`text\
+vm.max_map_count = 524288\
+fs.file-max = 131072\
+\`\`\`\
+\
+Apply the changes:\
+\
+\`\`\`bash\
+sudo sysctl -p\
+\`\`\`\
+\
+Verify:\
+\
+\`\`\`bash\
+sysctl vm.max_map_count\
+sysctl fs.file-max\
+\`\`\`\
+\
+Reboot the server:\
+\
+\`\`\`bash\
+sudo reboot\
+\`\`\`\
+\
+Reconnect using SSH.\
+\
+\### What is vm.max_map_count?\
+\
+It controls the maximum number of memory mapping areas that a Linux process can have.\
+\
+Elasticsearch uses memory mapping for internal indexing and search operations.\
+\
+\### What is fs.file-max?\
+\
+It controls the maximum number of file handles that the Linux kernel can allocate system-wide.\
+\
+\*\*Why?\*\*\
+\
+To satisfy the Linux system requirements of SonarQube and Elasticsearch and prevent startup failures caused by insufficient resource limits.\
+\
+\## 77. Download and Install SonarQube\
+\
+Lecture version:\
+\
+\`\`\`text\
+SonarQube 9.9.0.65466\
+\`\`\`\
+\
+Download SonarQube:\
+\
+\`\`\`bash\
+sudo wget https\://binaries.sonarsource.com/Distribution/sonarqube/sonarqube-9.9.0.65466.zip\
+\`\`\`\
+\
+Install unzip:\
+\
+\`\`\`bash\
+sudo apt install unzip -y\
+\`\`\`\
+\
+Extract SonarQube:\
+\
+\`\`\`bash\
+sudo unzip sonarqube-9.9.0.65466.zip -d /opt\
+\`\`\`\
+\
+Rename the installation directory:\
+\
+\`\`\`bash\
+sudo mv /opt/sonarqube-9.9.0.65466 /opt/sonarqube\
+\`\`\`\
+\
+Installation directory:\
+\
+\`\`\`text\
+/opt/sonarqube\
+\`\`\`\
+\
+\### SonarQube Directory Structure\
+\
+\`\`\`text\
+/opt/sonarqube/\
+├── bin/\
+├── conf/\
+├── data/\
+├── extensions/\
+├── logs/\
+├── lib/\
+└── temp/\
+\`\`\`\
+\
+\| Directory | Purpose |\
+\|---|---|\
+\| bin | SonarQube execution scripts |\
+\| conf | Configuration files |\
+\| data | Internal application and Elasticsearch data |\
+\| extensions | Plugins and extensions |\
+\| logs | SonarQube log files |\
+\| lib | Application libraries |\
+\| temp | Temporary files |\
+\
+\*\*Why use /opt?\*\*\
+\
+The /opt directory is commonly used to store optional third-party software installed separately from the operating system's standard packages.\
+\
+\*\*Version Note:\*\* SonarQube 9.9.0 is an older lecture version. For a new production deployment, use a supported release and verify its Java, PostgreSQL and operating system requirements.\
+\
+\## 78. Create Dedicated SonarQube Linux User\
+\
+Create a Linux group:\
+\
+\`\`\`bash\
+sudo groupadd sonar\
+\`\`\`\
+\
+Create a Linux user:\
+\
+\`\`\`bash\
+sudo useradd -c "user to run SonarQube" -d /opt/sonarqube -g sonar sonar\
+\`\`\`\
+\
+Change ownership of the SonarQube installation directory:\
+\
+\`\`\`bash\
+sudo chown -R sonar:sonar /opt/sonarqube\
+\`\`\`\
+\
+Verify:\
+\
+\`\`\`bash\
+ls -ld /opt/sonarqube\
+\`\`\`\
+\
+\| Command | Purpose |\
+\|---|---|\
+\| groupadd | Creates a Linux group |\
+\| useradd | Creates a Linux user |\
+\| chown | Changes file and directory ownership |\
+\| -R | Applies changes recursively |\
+\
+\*\*Why?\*\*\
+\
+SonarQube should run using a dedicated non-root Linux user.\
+\
+This improves security and prevents SonarQube from having unnecessary root-level permissions.\
+\
+\### PostgreSQL User vs Linux User\
+\
+\| PostgreSQL User | Linux User |\
+\|---|---|\
+\| sonar | sonar |\
+\| Authenticates with PostgreSQL | Runs SonarQube processes |\
+\| Accesses database | Accesses Linux files and directories |\
+\| Created using createuser | Created using useradd |\
+\
+Although both users have the same name, they are separate accounts with different responsibilities.\
+\
+\## 79. Configure SonarQube Database Connection\
+\
+Open the SonarQube configuration file:\
+\
+\`\`\`bash\
+sudo vim /opt/sonarqube/conf/sonar.properties\
+\`\`\`\
+\
+Configure:\
+\
+\`\`\`properties\
+sonar.jdbc.username=sonar\
+sonar.jdbc.password=\<STRONG_PASSWORD>\
+sonar.jdbc.url=jdbc:postgresql://localhost:5432/sonarqube\
+\`\`\`\
+\
+Replace the password placeholder with the configured PostgreSQL password.\
+\
+Restrict access to the configuration file:\
+\
+\`\`\`bash\
+sudo chmod 600 /opt/sonarqube/conf/sonar.properties\
+\`\`\`\
+\
+\### Configuration Explanation\
+\
+\| Property | Purpose |\
+\|---|---|\
+\| sonar.jdbc.username | PostgreSQL database username |\
+\| sonar.jdbc.password | PostgreSQL database password |\
+\| sonar.jdbc.url | Database connection URL |\
+\
+JDBC connection URL:\
+\
+\`\`\`text\
+jdbc:postgresql://localhost:5432/sonarqube\
+\`\`\`\
+\
+\| Component | Meaning |\
+\|---|---|\
+\| jdbc:postgresql | PostgreSQL JDBC connection |\
+\| localhost | Database runs on the same EC2 instance |\
+\| 5432 | Default PostgreSQL port |\
+\| sonarqube | Database name |\
+\
+\*\*Why?\*\*\
+\
+SonarQube requires database connection information to communicate with PostgreSQL and store persistent analysis data.\
+\
+Since PostgreSQL and SonarQube run on the same EC2 instance, there is no requirement to expose PostgreSQL port 5432 publicly.\
+\
+\*\*Security Note:\*\* Never commit actual database passwords to GitHub.\
+\
+\## 80. Configure SonarQube as a Systemd Service\
+\
+Instead of manually starting SonarQube every time, configure it as a Linux system service.\
+\
+Create the service file:\
+\
+\`\`\`bash\
+sudo vim /etc/systemd/system/sonar.service\
+\`\`\`\
+\
+Add:\
+\
+\`\`\`ini\
+[Unit]\
+Description=SonarQube service\
+After=network.target postgresql.service\
+Wants=postgresql.service\
+\
+[Service]\
+Type=forking\
+\
+ExecStart=/opt/sonarqube/bin/linux-x86-64/sonar.sh start\
+ExecStop=/opt/sonarqube/bin/linux-x86-64/sonar.sh stop\
+\
+User=sonar\
+Group=sonar\
+Restart=on-failure\
+\
+LimitNOFILE=131072\
+LimitNPROC=8192\
+\
+[Install]\
+WantedBy=multi-user.target\
+\`\`\`\
+\
+\### Systemd Configuration Explanation\
+\
+\| Configuration | Purpose |\
+\|---|---|\
+\| Description | Describes the service |\
+\| After | Defines service startup ordering |\
+\| Wants | Requests PostgreSQL startup |\
+\| Type=forking | Supports a process that starts in the background |\
+\| ExecStart | Command to start SonarQube |\
+\| ExecStop | Command to stop SonarQube |\
+\| User | Linux user running SonarQube |\
+\| Group | Linux group running SonarQube |\
+\| Restart | Restarts the service after failure |\
+\| LimitNOFILE | Configures file descriptor limit |\
+\| LimitNPROC | Configures process limit |\
+\| WantedBy | Supports automatic startup during boot |\
+\
+\*\*Why?\*\*\
+\
+Systemd allows SonarQube to be managed as a Linux service.\
+\
+It provides:\
+\
+\- Automatic startup after server reboot.\
+\- Service status monitoring.\
+\- Service restart management.\
+\- Centralized service configuration.\
+\- Resource limit configuration.\
+\
+\## 81. Start and Enable SonarQube Service\
+\
+Reload systemd configuration:\
+\
+\`\`\`bash\
+sudo systemctl daemon-reload\
+\`\`\`\
+\
+Start SonarQube:\
+\
+\`\`\`bash\
+sudo systemctl start sonar\
+\`\`\`\
+\
+Enable automatic startup:\
+\
+\`\`\`bash\
+sudo systemctl enable sonar\
+\`\`\`\
+\
+Verify service status:\
+\
+\`\`\`bash\
+sudo systemctl status sonar\
+\`\`\`\
+\
+Expected output:\
+\
+\`\`\`text\
+Active: active (running)\
+\`\`\`\
+\
+\### Useful Systemctl Commands\
+\
+\| Command | Purpose |\
+\|---|---|\
+\| systemctl start sonar | Starts SonarQube |\
+\| systemctl stop sonar | Stops SonarQube |\
+\| systemctl restart sonar | Restarts SonarQube |\
+\| systemctl enable sonar | Enables automatic startup |\
+\| systemctl disable sonar | Disables automatic startup |\
+\| systemctl status sonar | Displays service status |\
+\| systemctl daemon-reload | Reloads systemd service configuration |\
+\
+\*\*Why?\*\*\
+\
+To start SonarQube and ensure it starts automatically whenever the EC2 instance reboots.\
+\
+\## 82. Monitor SonarQube Logs\
+\
+Monitor the main SonarQube log:\
+\
+\`\`\`bash\
+sudo tail -f /opt/sonarqube/logs/sonar.log\
+\`\`\`\
+\
+Expected startup message:\
+\
+\`\`\`text\
+SonarQube is operational\
+\`\`\`\
+\
+\### SonarQube Log Files\
+\
+\| Log File | Purpose |\
+\|---|---|\
+\| sonar.log | Main SonarQube process logs |\
+\| web.log | Web server and database-related logs |\
+\| es.log | Elasticsearch logs |\
+\| ce.log | Compute Engine and analysis processing logs |\
+\
+Check systemd service logs:\
+\
+\`\`\`bash\
+sudo journalctl -u sonar -n 100\
+\`\`\`\
+\
+Monitor Elasticsearch logs:\
+\
+\`\`\`bash\
+sudo tail -f /opt/sonarqube/logs/es.log\
+\`\`\`\
+\
+Monitor web server logs:\
+\
+\`\`\`bash\
+sudo tail -f /opt/sonarqube/logs/web.log\
+\`\`\`\
+\
+\*\*Why?\*\*\
+\
+To monitor SonarQube startup, identify errors and troubleshoot server-related issues.\
+\
+\## 83. Access SonarQube Dashboard\
+\
+Open the browser:\
+\
+\`\`\`text\
+http\://\<SONARQUBE_PUBLIC_IP>:9000\
+\`\`\`\
+\
+Default login credentials:\
+\
+\| Configuration | Value |\
+\|---|---|\
+\| Username | admin |\
+\| Password | admin |\
+\
+After the first login:\
+\
+1\. Enter the default password.\
+2\. Configure a new secure password.\
+3\. Confirm the password.\
+4\. Open the SonarQube dashboard.\
+\
+\*\*Why?\*\*\
+\
+The SonarQube dashboard provides a centralized interface to manage application projects, view analysis results and configure code quality standards.\
+\
+\*\*Security Note:\*\* Change the default password immediately. Restrict network access and use HTTPS for production deployments.\
+\
+\## 84. Verify SonarQube Installation\
+\
+Verify PostgreSQL:\
+\
+\`\`\`bash\
+sudo systemctl status postgresql\
+\`\`\`\
+\
+Verify Java:\
+\
+\`\`\`bash\
+java --version\
+\`\`\`\
+\
+Verify SonarQube:\
+\
+\`\`\`bash\
+sudo systemctl status sonar\
+\`\`\`\
+\
+Verify listening port:\
+\
+\`\`\`bash\
+sudo ss -lntp | grep 9000\
+\`\`\`\
+\
+Verify SonarQube application status:\
+\
+\`\`\`bash\
+curl http\://localhost:9000/api/system/status\
+\`\`\`\
+\
+Expected application status:\
+\
+\`\`\`json\
+{\
+&#x20; "status": "UP"\
+}\
+\`\`\`\
+\
+The actual response may contain additional fields.\
+\
+Successful verification confirms:\
+\
+\- PostgreSQL is running.\
+\- Java is configured.\
+\- SonarQube service is running.\
+\- SonarQube can connect to PostgreSQL.\
+\- SonarQube is listening on port 9000.\
+\- SonarQube dashboard is accessible.\
+\
+\## 85. SonarQube Troubleshooting\
+\
+If SonarQube fails to start, verify the following:\
+\
+\| Possible Issue | Verification |\
+\|---|---|\
+\| Java compatibility | java --version |\
+\| PostgreSQL service | systemctl status postgresql |\
+\| SonarQube service | systemctl status sonar |\
+\| Database credentials | sonar.properties |\
+\| File permissions | ls -ld /opt/sonarqube |\
+\| Memory availability | free -h |\
+\| Disk space | df -h |\
+\| Kernel memory mapping limit | sysctl vm.max_map_count |\
+\| Port availability | ss -lntp |\
+\| Security Group | AWS EC2 inbound rules |\
+\
+Check SonarQube logs:\
+\
+\`\`\`bash\
+sudo tail -n 100 /opt/sonarqube/logs/sonar.log\
+\`\`\`\
+\
+Check systemd logs:\
+\
+\`\`\`bash\
+sudo journalctl -u sonar -n 100\
+\`\`\`\
+\
+\*\*Why?\*\*\
+\
+To identify the root cause of startup failures instead of repeatedly restarting the service without investigating the issue.\
+\
+\## 86. Quality Gate in SonarQube\
+\
+A Quality Gate is a set of conditions that determines whether application code meets the required quality standards.\
+\
+Example conditions:\
+\
+\- No unacceptable new security vulnerabilities.\
+\- No unacceptable new reliability issues.\
+\- Required test coverage.\
+\- Acceptable code duplication percentage.\
+\
+\`\`\`text\
+SonarQube Analysis\
+&#x20;        ↓\
+&#x20;    Quality Gate\
+&#x20;        ↓\
+&#x20;  ┌─────┴─────┐\
+&#x20;  ↓           ↓\
+&#x20; PASS        FAIL\
+&#x20;  ↓           ↓\
+Continue     Stop CI\
+Pipeline     Pipeline\
+\`\`\`\
+\
+\*\*Why?\*\*\
+\
+To prevent application code that fails the required quality standards from progressing to Docker image creation and deployment.\
+\
+Jenkins must be configured to check and enforce the Quality Gate result.\
+\
+Quality Gate enforcement will be implemented during Jenkins–SonarQube integration.\
+\
+\## 87. Current Project Infrastructure\
+\
+The project infrastructure now consists of three separate EC2 instances.\
+\
+\| EC2 Instance | Installed Components | Responsibility |\
+\|---|---|---|\
+\| Jenkins Master | Java, Jenkins | Pipeline management |\
+\| Jenkins Agent | Java, Docker, Jenkins-managed Maven and JDK | Build and pipeline execution |\
+\| SonarQube Server | Java 17, PostgreSQL, SonarQube | Code quality analysis |\
+\
+\### Infrastructure Architecture\
+\
+\`\`\`text\
+&#x20;               GitHub\
+&#x20;                  |\
+&#x20;                  ↓\
+&#x20;          Jenkins Master\
+&#x20;            (AWS EC2)\
+&#x20;                  |\
+&#x20;                  \| SSH - Port 22\
+&#x20;                  ↓\
+&#x20;          Jenkins Agent\
+&#x20;            (AWS EC2)\
+&#x20;                  |\
+&#x20;                  \| Maven Build\
+&#x20;                  \| Application Testing\
+&#x20;                  |\
+&#x20;                  \| Planned Integration\
+&#x20;                  ↓ Port 9000\
+&#x20;          SonarQube Server\
+&#x20;            (AWS EC2)\
+&#x20;                  |\
+&#x20;                  \| JDBC - Port 5432\
+&#x20;                  ↓\
+&#x20;             PostgreSQL\
+\`\`\`\
+\
+The Jenkins–SonarQube connection represents the upcoming integration stage.\
+\
+\## 88. SonarQube vs Maven vs Trivy\
+\
+\| Maven | SonarQube | Trivy |\
+\|---|---|---|\
+\| Build automation tool | Static code analysis tool | Security scanning tool |\
+\| Compiles source code | Identifies bugs and code smells | Identifies known vulnerabilities |\
+\| Executes unit tests | Analyzes code quality | Scans container images |\
+\| Generates JAR or WAR | Evaluates Quality Gate | Evaluates vulnerability severity |\
+\
+\`\`\`text\
+Maven\
+&#x20; → Build and test application\
+\
+SonarQube\
+&#x20; → Analyze application code quality\
+\
+Trivy\
+&#x20; → Scan container image for vulnerabilities\
+\`\`\`\
+\
+These tools serve different purposes in the CI/CD pipeline.\
+\
+\## 89. Interview Explanation — SonarQube Server Setup\
+\
+After completing and verifying the practical implementation:\
+\
+I configured a separate Ubuntu EC2 instance on AWS to host the SonarQube server.\
+\
+I selected a t3.medium instance because SonarQube uses Elasticsearch internally and requires sufficient memory and CPU resources.\
+\
+I installed PostgreSQL and created a dedicated database and database user to store SonarQube's persistent application data and analysis results.\
+\
+I installed Java 17 and configured the required Linux kernel parameters, file descriptor limits and process limits for SonarQube and Elasticsearch.\
+\
+After downloading and installing SonarQube, I created a dedicated non-root Linux user and configured the database connection inside the sonar.properties file.\
+\
+I configured SonarQube as a systemd service to manage automatic startup, service execution and monitoring.\
+\
+Finally, I started the SonarQube service, verified the logs and accessed the SonarQube dashboard using port 9000.\
+\
+The purpose of SonarQube in this project is to perform static code analysis and identify bugs, code smells, security vulnerabilities and maintainability issues before proceeding with containerization and deployment.\
+\
+\---\
+\
+\## 90. Current Implementation Status\
+\
+\| Task | Status |\
+\|---|---|\
+\| Jenkins Master–Agent Architecture | Covered |\
+\| SSH Authentication | Covered |\
+\| Jenkins Agent Configuration | Covered |\
+\| Maven Configuration | Covered |\
+\| JDK Configuration | Covered |\
+\| GitHub Credentials | Covered |\
+\| Jenkinsfile Creation | Covered |\
+\| Workspace Cleanup | Covered |\
+\| Source Code Checkout | Covered |\
+\| Maven Build | Covered |\
+\| Application Testing | Covered |\
+\| SonarQube EC2 Setup | Covered |\
+\| PostgreSQL Installation | Covered |\
+\| SonarQube Database Configuration | Covered |\
+\| Java 17 Installation | Covered |\
+\| Linux Kernel Tuning | Covered |\
+\| SonarQube Installation | Covered |\
+\| Systemd Service Configuration | Covered |\
+\| SonarQube Dashboard Access | Covered |\
+\| Jenkins–SonarQube Integration | Pending |\
+\| SonarQube Quality Gate Enforcement | Pending |\
+\| GitHub Webhook | Pending |\
+\| Docker Image Build Pipeline | Pending |\
+\| Docker Hub Integration | Pending |\
+\| Trivy Integration | Pending |\
+\| Jenkins CD Pipeline | Pending |\
+\| AWS EKS Deployment | Pending |\
+\| ArgoCD Integration | Pending |\
+\| Slack / Email Notifications | Pending |\
+\
+\---\
+\
+\# Next Implementation Phase\
+\
+PART 6 — Jenkins and SonarQube Integration\
+\
+\- Install SonarQube Scanner plugin in Jenkins.\
+\- Generate SonarQube authentication token.\
+\- Configure SonarQube credentials in Jenkins.\
+\- Configure SonarQube server in Jenkins.\
+\- Configure SonarQube Scanner.\
+\- Add SonarQube analysis stage to Jenkinsfile.\
+\- Configure SonarQube webhook.\
+\- Implement Quality Gate enforcement.\
+\- Verify code analysis results.\
+\
+\---\
+
+**Important notes:**
+
+I continued your existing documentation from **Section 68 to Section 90**.
+
+I made a few technical corrections to your lecture:
+
+- Changed the Linux resource-limit username from `sonarqube` to `sonar`.
+- Increased the resource limits to align with SonarQube 9.9 requirements.
+- Added Jenkins Agent security group access to port 9000 for upcoming integration.
+- Replaced the database password with a secure placeholder.
+- Added PostgreSQL compatibility and SonarQube version warnings.
+- Used `Covered` instead of `Completed` because I have not independently verified your practical execution.
+
+I have **not included Jenkins–SonarQube integration as completed**, since that belongs to your next practical lecture.
+
 ---
