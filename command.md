@@ -68,7 +68,7 @@ docker ps
 
 
 
-Copy this section into your practical notebook for quick command revision.
+## Copy this section into your practical notebook for quick command revision.
 Ubuntu Setup
 sudo apt update
 sudo apt upgrade -y
