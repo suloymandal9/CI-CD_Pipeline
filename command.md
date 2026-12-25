@@ -44,31 +44,7 @@ docker ps
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-## Copy this section into your practical notebook for quick command revision.
+## SonarQube Server Setup on AWS EC2  interview 89
 Ubuntu Setup
 sudo apt update
 sudo apt upgrade -y
