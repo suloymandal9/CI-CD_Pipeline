@@ -2778,4 +2778,691 @@ I configured SonarQube as a systemd service to manage automatic startup, service
 Finally, I started the SonarQube service, verified the logs and accessed the SonarQube dashboard using port 9000.
 The purpose of SonarQube in this project is to perform static code analysis and identify bugs, code smells, security vulnerabilities and maintainability issues before proceeding with containerization and deployment.
 
----
+
+
+
+
+Below is the continuation of your existing GitHub documentation, starting from **Section 90**, since your previous note ends at Section 89.
+
+# **PART 6 — Jenkins and SonarQube Integration**
+
+## **90. Introduction to Jenkins–SonarQube Integration**
+
+After setting up the SonarQube server on a separate AWS EC2 instance, the next step is to integrate SonarQube with the existing Jenkins CI pipeline.
+
+Previously, our Jenkins pipeline contained four stages:
+
+- Cleanup Workspace
+- Checkout from SCM
+- Build Application
+- Test Application
+
+Now, we will introduce two additional stages:
+
+- SonarQube Analysis
+- Quality Gate
+
+**Why?**
+
+To automate source code quality analysis and evaluate whether the application meets the required quality standards before proceeding with Docker image creation and deployment.
+
+### **Updated CI Pipeline**
+
+```
+GitHub Application Repository
+            ↓
+      Jenkins CI Pipeline
+            ↓
+      Cleanup Workspace
+            ↓
+      Source Code Checkout
+            ↓
+        Maven Build
+            ↓
+      Application Testing
+            ↓
+      SonarQube Analysis
+            ↓
+        Quality Gate
+            ↓
+      Next CI/CD Stages
+```
+
+## **91. Generate SonarQube Authentication Token**
+
+Jenkins requires authentication to communicate with the SonarQube server.
+
+Navigate:
+
+```
+SonarQube Dashboard
+    → My Account
+    → Security
+    → Generate Tokens
+```
+
+Configure:
+
+| Configuration | Value                      |
+| ------------- | -------------------------- |
+| Token Name    | Jenkins SonarQube Token    |
+| Token Type    | Global Analysis Token      |
+| Expiration    | Required expiration period |
+
+Click Generate and copy the generated token securely.
+
+**Why?**
+
+An authentication token allows Jenkins to communicate with SonarQube without directly using the SonarQube account password.
+
+**Security Note:** Never commit the actual token to GitHub. For production environments, prefer a project-specific analysis token with an appropriate expiration period.
+
+## **92. Configure SonarQube Credentials in Jenkins**
+
+Navigate:
+
+```
+Manage Jenkins
+    → Credentials
+    → System
+    → Global Credentials
+    → Add Credentials
+```
+
+Configure:
+
+| Configuration | Value                     |
+| ------------- | ------------------------- |
+| Kind          | Secret text               |
+| Secret        | Generated SonarQube token |
+| ID            | jenkins-sonarqube-token   |
+| Description   | Jenkins SonarQube Token   |
+
+Click Create.
+
+**Why?**
+
+Jenkins Credentials securely stores the SonarQube authentication token without hardcoding sensitive information inside the Jenkinsfile.
+
+### **GitHub Credentials vs SonarQube Credentials**
+
+| GitHub Credentials           | SonarQube Credentials                  |
+| ---------------------------- | -------------------------------------- |
+| Username with password       | Secret text                            |
+| GitHub Personal Access Token | SonarQube Analysis Token               |
+| Credential ID: github        | Credential ID: jenkins-sonarqube-token |
+| Accesses GitHub repository   | Authenticates with SonarQube           |
+
+## **93. Install SonarQube Plugins in Jenkins**
+
+Navigate:
+
+```
+Manage Jenkins
+    → Plugins
+    → Available Plugins
+```
+
+Search for SonarQube and install the plugins mentioned in the lecture.
+
+| Plugin              | Purpose                                                      |
+| ------------------- | ------------------------------------------------------------ |
+| SonarQube Scanner   | Integrates Jenkins with SonarQube                            |
+| Sonar Quality Gates | Additional Quality Gate integration mentioned in the lecture |
+
+Restart Jenkins if required.
+
+**Why?**
+
+The SonarQube Scanner plugin provides Jenkins pipeline integration, SonarQube server configuration and Quality Gate handling.
+
+The standard SonarQube Scanner plugin provides both `withSonarQubeEnv()` and `waitForQualityGate()`. A separate Quality Gates plugin is not required for these pipeline steps.
+
+## **94. Configure AWS Security Groups**
+
+Since Jenkins and SonarQube are running on separate EC2 instances, network communication must be allowed between them.
+
+### **SonarQube Security Group**
+
+| Type       | Port | Source                        |
+| ---------- | ---- | ----------------------------- |
+| SSH        | 22   | My IP                         |
+| Custom TCP | 9000 | My IP                         |
+| Custom TCP | 9000 | Jenkins Master Security Group |
+| Custom TCP | 9000 | Jenkins Agent Security Group  |
+
+### **Jenkins Master Security Group**
+
+| Type       | Port | Source                   |
+| ---------- | ---- | ------------------------ |
+| Custom TCP | 8080 | SonarQube Security Group |
+
+Retain the existing Jenkins inbound rules.
+
+**Why?**
+
+- Jenkins Agent requires port 9000 to send analysis results to SonarQube.
+- Jenkins Master requires access to the SonarQube API.
+- SonarQube requires access to Jenkins port 8080 to send Quality Gate webhook notifications.
+
+```
+Jenkins Master ── Port 9000 ──→ SonarQube
+Jenkins Agent  ── Port 9000 ──→ SonarQube
+SonarQube      ── Port 8080 ──→ Jenkins Master
+```
+
+Use private IP addresses when the EC2 instances have private network connectivity.
+
+## **95. Configure SonarQube Server in Jenkins**
+
+Navigate:
+
+```
+Manage Jenkins
+    → System
+    → SonarQube Servers
+    → Add SonarQube
+```
+
+Configure:
+
+| Configuration               | Value                            |
+| --------------------------- | -------------------------------- |
+| Name                        | SonarQube server                 |
+| Server URL                  | `http://<SONAR_PRIVATE_IP>:9000` |
+| Server Authentication Token | jenkins-sonarqube-token          |
+
+Click Apply and Save.
+
+**Why?**
+
+Jenkins needs the SonarQube server URL and authentication credentials to communicate with the SonarQube server during pipeline execution.
+
+### **Why use Private IP?**
+
+Private IP communication allows Jenkins and SonarQube to communicate internally without unnecessarily exposing services to the public internet.
+
+## **96. Configure SonarQube Scanner in Jenkins Tools**
+
+Navigate:
+
+```
+Manage Jenkins
+    → Tools
+    → SonarQube Scanner
+    → Add SonarQube Scanner
+```
+
+Configure:
+
+| Configuration         | Value             |
+| --------------------- | ----------------- |
+| Name                  | SonarQube scanner |
+| Install Automatically | Enabled           |
+
+Click Apply and Save.
+
+**What is SonarQube Scanner?**
+
+SonarQube Scanner is a tool that analyzes application source code and sends the analysis results to the SonarQube server.
+
+For our Maven-based Java application, we will execute:
+
+```
+mvn sonar:sonar
+```
+
+**Note:** The Maven SonarQube plugin performs the analysis in our pipeline. Configuring a separate standalone scanner installation follows the lecture but is not mandatory when using `mvn sonar:sonar`.
+
+## **97. SonarQube Server vs SonarQube Scanner**
+
+| SonarQube Server                      | SonarQube Scanner                 |
+| ------------------------------------- | --------------------------------- |
+| Processes and stores analysis results | Performs source code analysis     |
+| Runs on separate AWS EC2              | Executes on Jenkins Agent         |
+| Displays code quality dashboard       | Sends analysis results to server  |
+| Evaluates Quality Gate                | Collects code quality information |
+
+```
+Jenkins Agent
+      ↓
+SonarQube Scanner
+      ↓
+Analyze Source Code
+      ↓
+Send Analysis Results
+      ↓
+SonarQube Server
+      ↓
+Code Quality Dashboard
+```
+
+## **98. Add SonarQube Analysis Stage to Jenkinsfile**
+
+Open the existing Jenkinsfile inside the Register App GitHub repository.
+
+Add the following stage after the Test Application stage.
+
+```
+stage('SonarQube Analysis') {
+    steps {
+        script {
+            withSonarQubeEnv('SonarQube server') {
+                sh 'mvn sonar:sonar'
+            }
+        }
+    }
+}
+```
+
+### **Code Explanation**
+
+| Component        | Purpose                                                      |
+| ---------------- | ------------------------------------------------------------ |
+| stage            | Defines a new pipeline stage                                 |
+| steps            | Contains pipeline execution steps                            |
+| script           | Allows scripted pipeline logic                               |
+| withSonarQubeEnv | Provides SonarQube connection and authentication information |
+| SonarQube server | References the configured Jenkins SonarQube server           |
+| mvn sonar:sonar  | Executes Maven-based SonarQube analysis                      |
+
+**Why?**
+
+To automatically analyze application source code during Jenkins CI pipeline execution.
+
+### **What happens internally?**
+
+```
+Jenkins Agent
+      ↓
+Execute mvn sonar:sonar
+      ↓
+Analyze Java Source Code
+      ↓
+Send Analysis Report
+      ↓
+SonarQube Server
+      ↓
+Process Analysis Results
+      ↓
+Display Quality Report
+```
+
+The Maven command must execute from the directory containing the application's `pom.xml`.
+
+If the Maven project is inside a `RegisterApp` subdirectory, use:
+
+```
+stage('SonarQube Analysis') {
+    steps {
+        dir('RegisterApp') {
+            withSonarQubeEnv('SonarQube server') {
+                sh 'mvn sonar:sonar'
+            }
+        }
+    }
+}
+```
+
+## **99. Execute Jenkins Pipeline and Verify SonarQube Analysis**
+
+Commit the updated Jenkinsfile to GitHub.
+
+Navigate:
+
+```
+Jenkins Dashboard
+    → register-app-ci
+    → Build Now
+    → Console Output
+```
+
+Verify the SonarQube Analysis stage.
+
+Expected stage status:
+
+```
+Cleanup Workspace       SUCCESS
+Checkout from SCM       SUCCESS
+Build Application       SUCCESS
+Test Application        SUCCESS
+SonarQube Analysis      SUCCESS
+```
+
+Now open:
+
+```
+SonarQube Dashboard
+    → Projects
+    → Register App
+```
+
+Verify the analysis report.
+
+SonarQube displays information such as:
+
+- Bugs
+- Code smells
+- Security vulnerabilities
+- Code duplication
+- Maintainability
+- Test coverage, when coverage reports are supplied
+- Quality Gate status
+
+**Why?**
+
+To verify that Jenkins can successfully communicate with SonarQube and submit application analysis results.
+
+A successful analysis stage does not necessarily mean that the application has passed the Quality Gate.
+
+## **100. Configure SonarQube Webhook**
+
+A webhook allows SonarQube to automatically notify Jenkins when analysis processing is completed.
+
+Navigate:
+
+```
+SonarQube Dashboard
+    → Administration
+    → Configuration
+    → Webhooks
+    → Create
+```
+
+Configure:
+
+| Configuration | Value                                                        |
+| ------------- | ------------------------------------------------------------ |
+| Name          | SonarQube webhook                                            |
+| URL           | `http://<JENKINS_MASTER_PRIVATE_IP>:8080/sonarqube-webhook/` |
+
+Click Create.
+
+### **Webhook URL**
+
+```
+http://<JENKINS_MASTER_PRIVATE_IP>:8080/sonarqube-webhook/
+```
+
+The trailing slash is important.
+
+**Why?**
+
+SonarQube processes analysis results asynchronously. Jenkins needs to receive a notification when the Quality Gate result becomes available.
+
+Without a properly configured webhook, Jenkins may wait for the Quality Gate result until a timeout occurs.
+
+### **Webhook Workflow**
+
+```
+Jenkins Agent
+      ↓
+Submit SonarQube Analysis
+      ↓
+SonarQube Server
+      ↓
+Process Analysis Results
+      ↓
+Evaluate Quality Gate
+      ↓
+Send Webhook Notification
+      ↓
+Jenkins Master
+      ↓
+Continue or Stop Pipeline
+```
+
+## **101. What is a Quality Gate?**
+
+A Quality Gate is a collection of conditions used to determine whether application code satisfies the required quality standards.
+
+Example conditions:
+
+| Condition        | Purpose                       |
+| ---------------- | ----------------------------- |
+| Bugs             | Identify reliability issues   |
+| Vulnerabilities  | Identify security issues      |
+| Code Coverage    | Evaluate test coverage        |
+| Code Duplication | Identify repeated code        |
+| Maintainability  | Evaluate code maintainability |
+
+The actual conditions depend on the configured Quality Gate.
+
+**Why?**
+
+To prevent application code that does not meet the required quality standards from progressing through the CI/CD pipeline when enforcement is enabled.
+
+## **102. Add Quality Gate Stage to Jenkinsfile**
+
+Add the Quality Gate stage after SonarQube Analysis.
+
+### **Lecture Implementation**
+
+```
+stage('Quality Gate') {
+    steps {
+        script {
+            waitForQualityGate abortPipeline: false,
+                credentialsId: 'jenkins-sonarqube-token'
+        }
+    }
+}
+```
+
+### **Code Explanation**
+
+| Component            | Purpose                                                               |
+| -------------------- | --------------------------------------------------------------------- |
+| waitForQualityGate   | Waits for the SonarQube Quality Gate result                           |
+| abortPipeline: false | Does not automatically abort the pipeline when the Quality Gate fails |
+| credentialsId        | References the SonarQube authentication credential                    |
+
+**Why?**
+
+To allow Jenkins to receive and evaluate the Quality Gate result after SonarQube completes its analysis.
+
+## **103. Quality Gate — abortPipeline True vs False**
+
+| abortPipeline: false                          | abortPipeline: true                       |
+| --------------------------------------------- | ----------------------------------------- |
+| Does not automatically abort the pipeline     | Aborts the pipeline when the gate fails   |
+| Subsequent stages may continue                | Prevents subsequent stages from executing |
+| Suitable for initial learning and observation | Suitable for enforcing code quality       |
+
+### **Production-Oriented Implementation**
+
+```
+stage('Quality Gate') {
+    steps {
+        timeout(time: 10, unit: 'MINUTES') {
+            waitForQualityGate abortPipeline: true
+        }
+    }
+}
+```
+
+**Why use timeout?**
+
+To prevent Jenkins from waiting indefinitely if the SonarQube webhook or server communication fails.
+
+### **Quality Gate Enforcement Workflow**
+
+```
+      SonarQube Analysis
+              ↓
+         Quality Gate
+              ↓
+       ┌──────┴──────┐
+       ↓             ↓
+      PASS          FAIL
+       ↓             ↓
+ Continue CI      Stop CI
+       ↓
+ Docker Build
+```
+
+This workflow applies when Quality Gate enforcement is enabled using `abortPipeline: true`.
+
+
+```
+
+### **Jenkins Pipeline Stages**
+
+| Stage              | Purpose                                       |
+| ------------------ | --------------------------------------------- |
+| Cleanup Workspace  | Removes previous build files                  |
+| Checkout from SCM  | Pulls source code from GitHub                 |
+| Build Application  | Compiles and packages the application         |
+| Test Application   | Executes unit tests                           |
+| SonarQube Analysis | Analyzes source code quality                  |
+| Quality Gate       | Evaluates and enforces code quality standards |
+
+Replace the example GitHub repository URL with the actual repository URL.
+
+## **105. Execute and Verify Complete CI Pipeline**
+
+Navigate:
+
+```
+Jenkins Dashboard
+    → register-app-ci
+    → Build Now
+    → Console Output
+```
+
+Expected output when all stages pass:
+
+```
+Cleanup Workspace       SUCCESS
+Checkout from SCM       SUCCESS
+Build Application       SUCCESS
+Test Application        SUCCESS
+SonarQube Analysis      SUCCESS
+Quality Gate            SUCCESS
+
+Finished: SUCCESS
+```
+
+Open the SonarQube dashboard and verify the project analysis report and Quality Gate status.
+
+**Why?**
+
+To verify that application building, testing, static code analysis and Quality Gate validation are working together.
+
+## **106. Jenkins Master vs Jenkins Agent vs SonarQube Server**
+
+| Activity                           | Where it happens |
+| ---------------------------------- | ---------------- |
+| Install Jenkins plugins            | Jenkins Master   |
+| Store SonarQube credentials        | Jenkins Master   |
+| Configure SonarQube server         | Jenkins Master   |
+| Configure scanner tools            | Jenkins Master   |
+| Checkout source code               | Jenkins Agent    |
+| Maven build                        | Jenkins Agent    |
+| Application testing                | Jenkins Agent    |
+| Execute `mvn sonar:sonar`          | Jenkins Agent    |
+| Process and store analysis results | SonarQube Server |
+| Evaluate Quality Gate              | SonarQube Server |
+| Send webhook notification          | SonarQube Server |
+| Receive webhook notification       | Jenkins Master   |
+
+## **107. Complete Jenkins–SonarQube Architecture**
+
+```
+           GitHub Repository
+                  ↓
+           Jenkins Master
+              (AWS EC2)
+                  ↓
+           Jenkins Agent
+              (AWS EC2)
+                  ↓
+          Cleanup Workspace
+                  ↓
+          Checkout Source Code
+                  ↓
+             Maven Build
+                  ↓
+          Application Testing
+                  ↓
+           mvn sonar:sonar
+                  ↓
+              Port 9000
+                  ↓
+           SonarQube Server
+              (AWS EC2)
+                  ↓
+          Process Analysis
+                  ↓
+            Quality Gate
+                  ↓
+         Webhook Notification
+                  ↓
+              Port 8080
+                  ↓
+           Jenkins Master
+                  ↓
+         Continue or Stop CI
+```
+
+## **108. SonarQube Analysis vs Quality Gate**
+
+| SonarQube Analysis               | Quality Gate                                         |
+| -------------------------------- | ---------------------------------------------------- |
+| Analyzes application source code | Evaluates analysis results                           |
+| Identifies bugs and code smells  | Checks configured quality conditions                 |
+| Generates code quality reports   | Provides Pass or Fail status                         |
+| Executes using `mvn sonar:sonar` | Checks using `waitForQualityGate`                    |
+| Identifies code quality issues   | Controls subsequent pipeline execution when enforced |
+
+```
+SonarQube Analysis
+    → Analyze source code and generate report
+
+Quality Gate
+    → Evaluate report against quality standards
+```
+
+## **109. GitHub Webhook vs SonarQube Webhook**
+
+| GitHub Webhook                        | SonarQube Webhook                        |
+| ------------------------------------- | ---------------------------------------- |
+| Sends notification from GitHub        | Sends notification from SonarQube        |
+| Triggered by configured GitHub events | Triggered after analysis processing      |
+| Can automatically trigger Jenkins CI  | Notifies Jenkins of Quality Gate results |
+| GitHub → Jenkins                      | SonarQube → Jenkins                      |
+
+GitHub webhook configuration is still pending in our project.
+
+## **110. Jenkins–SonarQube Troubleshooting**
+
+| Possible Issue           | Verification                                      |
+| ------------------------ | ------------------------------------------------- |
+| Authentication failure   | Verify SonarQube token                            |
+| Connection failure       | Verify server URL and port 9000                   |
+| Scanner failure          | Verify Maven and Java compatibility               |
+| Project not appearing    | Verify analysis logs and project configuration    |
+| Quality Gate timeout     | Verify webhook configuration                      |
+| Webhook delivery failure | Verify Jenkins port 8080 and network connectivity |
+| Quality Gate failure     | Check SonarQube analysis report                   |
+| Maven execution failure  | Verify the directory containing `pom.xml`         |
+
+**Why?**
+
+To identify and resolve integration issues between Jenkins and SonarQube.
+
+
+
+## **111. Interview Explanation — Jenkins and SonarQube Integration**
+
+After completing and verifying the practical implementation:
+I integrated SonarQube with Jenkins to automate static code analysis and code quality validation as part of the CI pipeline.
+First, I generated a SonarQube authentication token and securely stored it inside Jenkins Credentials as Secret Text.
+I installed the SonarQube Scanner plugin and configured the SonarQube server URL and authentication credentials in Jenkins.
+After that, I configured the scanner and added a SonarQube Analysis stage inside the existing Jenkinsfile using the `withSonarQubeEnv()` block and `mvn sonar:sonar` command.
+The analysis executes on the Jenkins Agent, and the results are sent to the SonarQube server running on a separate AWS EC2 instance.
+I also configured a SonarQube webhook to notify the Jenkins Master when analysis processing is completed.
+Finally, I implemented a Quality Gate stage using `waitForQualityGate` to evaluate the code quality result. With Quality Gate enforcement enabled, the pipeline stops if the application fails to meet the required quality standards.
+This ensures that only applications satisfying the configured code quality requirements proceed to subsequent containerization and deployment stages.
+
+
