@@ -6,3 +6,17 @@ After completing and verifying the practical implementation: After configuring t
 
 ## 89. Interview Explanation — SonarQube Server Setup
 After completing and verifying the practical implementation: I configured a separate Ubuntu EC2 instance on AWS to host the SonarQube server. I selected a t3.medium instance because SonarQube uses Elasticsearch internally and requires sufficient memory and CPU resources. I installed PostgreSQL and created a dedicated database and database user to store SonarQube's persistent application data and analysis results. I installed Java 17 and configured the required Linux kernel parameters, file descriptor limits and process limits for SonarQube and Elasticsearch. After downloading and installing SonarQube, I created a dedicated non-root Linux user and configured the database connection inside the sonar.properties file. I configured SonarQube as a systemd service to manage automatic startup, service execution and monitoring. Finally, I started the SonarQube service, verified the logs and accessed the SonarQube dashboard using port 9000. The purpose of SonarQube in this project is to perform static code analysis and identify bugs, code smells, security vulnerabilities and maintainability issues before proceeding with containerization and deployment.
+
+
+## 111. Interview Explanation — Jenkins and SonarQube Integration**
+
+After completing and verifying the practical implementation:
+I integrated SonarQube with Jenkins to automate static code analysis and code quality validation as part of the CI pipeline.
+First, I generated a SonarQube authentication token and securely stored it inside Jenkins Credentials as Secret Text.
+I installed the SonarQube Scanner plugin and configured the SonarQube server URL and authentication credentials in Jenkins.
+After that, I configured the scanner and added a SonarQube Analysis stage inside the existing Jenkinsfile using the `withSonarQubeEnv()` block and `mvn sonar:sonar` command.
+The analysis executes on the Jenkins Agent, and the results are sent to the SonarQube server running on a separate AWS EC2 instance.
+I also configured a SonarQube webhook to notify the Jenkins Master when analysis processing is completed.
+Finally, I implemented a Quality Gate stage using `waitForQualityGate` to evaluate the code quality result. With Quality Gate enforcement enabled, the pipeline stops if the application fails to meet the required quality standards.
+This ensures that only applications satisfying the configured code quality requirements proceed to subsequent containerization and deployment stages.
+
