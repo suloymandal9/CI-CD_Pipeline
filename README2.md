@@ -801,3 +801,932 @@ I configured Trivy to fail the pipeline if High or Critical vulnerabilities are 
 Finally, I configured workspace cleanup to remove temporary build files from the Jenkins Agent.
 This automated the CI process from source code checkout to application building, testing, code quality validation, containerization, image publishing and security scanning.
 
+
+
+
+
+Below is the continuation of your existing GitHub documentation, starting from **Section 139**, since your previous note ends at Section 138.
+
+# **PART 8 — EKS Bootstrap Server Setup and AWS EKS Cluster Creation**
+
+## **139. Introduction to Amazon EKS**
+
+After completing the Jenkins CI pipeline, Docker Hub integration and Trivy security scanning, the next step is to prepare the Kubernetes infrastructure for application deployment.
+
+Amazon Elastic Kubernetes Service (EKS) is a managed Kubernetes service provided by AWS.
+
+Kubernetes allows us to:
+
+- Deploy containerized applications.
+- Manage multiple application replicas.
+- Restart failed containers.
+- Scale applications.
+- Manage application networking.
+- Perform rolling updates.
+- Roll back application versions.
+
+**Why Amazon EKS?**
+
+AWS manages the Kubernetes control plane, allowing us to focus on application deployment and worker node management instead of manually maintaining the control plane infrastructure.
+
+## **140. Kubernetes Control Plane and Worker Nodes**
+
+A Kubernetes cluster consists of two main components.
+
+| Control Plane                   | Worker Nodes                        |
+| ------------------------------- | ----------------------------------- |
+| Manages the Kubernetes cluster  | Runs application Pods               |
+| Manages cluster state           | Provides CPU and memory             |
+| Schedules Pods                  | Executes containerized applications |
+| Handles Kubernetes API requests | Communicates with the control plane |
+| Managed by AWS in EKS           | EC2 instances in our project        |
+
+```
+Amazon EKS Cluster
+        |
+        ├── Managed Control Plane
+        |
+        ├── Worker Node 1
+        |       └── Application Pods
+        |
+        ├── Worker Node 2
+        |       └── Application Pods
+        |
+        └── Worker Node 3
+                └── Application Pods
+```
+
+## **141. What is an EKS Bootstrap Server?**
+
+An EKS Bootstrap Server is a separate EC2 instance used to create, configure and administer the Amazon EKS cluster.
+
+We install three important tools on this server:
+
+| Tool    | Purpose                          |
+| ------- | -------------------------------- |
+| AWS CLI | Interacts with AWS services      |
+| kubectl | Manages Kubernetes resources     |
+| eksctl  | Creates and manages EKS clusters |
+
+**Why?**
+
+Instead of managing Kubernetes infrastructure directly from our local system, we use a dedicated Linux management server.
+
+The Bootstrap Server is neither a Kubernetes control plane nor a worker node.
+
+### **Architecture**
+
+```
+Local System
+      ↓
+SSH Connection
+      ↓
+EKS Bootstrap Server (EC2)
+      ↓
+AWS CLI + eksctl + kubectl
+      ↓
+Amazon EKS Cluster
+      ↓
+Kubernetes Worker Nodes
+      ↓
+Application Pods
+```
+
+## **142. Create EKS Bootstrap Server on AWS EC2**
+
+Navigate:
+
+```
+AWS Console
+    → EC2
+    → Instances
+    → Launch Instances
+```
+
+Configure:
+
+| Configuration | Value                         |
+| ------------- | ----------------------------- |
+| Instance Name | eks-bootstrap-server          |
+| AMI           | Ubuntu Server                 |
+| Instance Type | t2.micro                      |
+| Key Pair      | Existing or new key pair      |
+| Storage       | As required                   |
+| Public IP     | Enabled for direct SSH access |
+
+### **Security Group Configuration**
+
+| Type | Protocol | Port | Source |
+| ---- | -------- | ---- | ------ |
+| SSH  | TCP      | 22   | My IP  |
+
+Click Launch Instance.
+
+Wait until the instance is running and its status checks pass.
+
+**Why?**
+
+This EC2 instance will act as a dedicated management server for creating and administering the EKS cluster.
+
+## **143. Connect to Bootstrap Server**
+
+Copy the public IPv4 address of the Bootstrap Server.
+
+Connect using SSH:
+
+```
+ssh -i "your-key.pem" ubuntu@<BOOTSTRAP_PUBLIC_IP>
+```
+
+Alternatively, connect using MobaXterm with the EC2 public IP, Ubuntu username and private key.
+
+**Why?**
+
+SSH allows us to securely access and configure the remote Ubuntu server.
+
+## **144. Update Ubuntu System**
+
+Execute:
+
+```
+sudo apt update
+sudo apt upgrade -y
+```
+
+### **Command Explanation**
+
+| Command     | Purpose                                     |
+| ----------- | ------------------------------------------- |
+| sudo        | Executes commands with elevated privileges  |
+| apt update  | Refreshes package repository information    |
+| apt upgrade | Upgrades installed packages                 |
+| -y          | Automatically confirms installation prompts |
+
+**Why?**
+
+To update existing system packages before installing the required AWS and Kubernetes tools.
+
+## **145. Configure Bootstrap Server Hostname**
+
+Set the hostname:
+
+```
+sudo hostnamectl set-hostname eks-bootstrap-server
+```
+
+Verify:
+
+```
+hostname
+```
+
+Reboot the server:
+
+```
+sudo reboot
+```
+
+Reconnect to the EC2 instance.
+
+Expected hostname:
+
+```
+eks-bootstrap-server
+```
+
+**Why?**
+
+To easily identify the server when managing multiple EC2 instances in our CI/CD infrastructure.
+
+Our management servers are:
+
+```
+jenkins-master
+jenkins-agent
+sonarqube-server
+eks-bootstrap-server
+```
+
+## **146. Install AWS CLI on Bootstrap Server**
+
+AWS CLI stands for AWS Command Line Interface.
+
+It allows us to interact with AWS services using terminal commands instead of using the AWS Management Console.
+
+### **Step 1 — Download AWS CLI**
+
+```
+curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+```
+
+### **Step 2 — Install Unzip**
+
+```
+sudo apt install unzip -y
+```
+
+### **Step 3 — Extract AWS CLI Installer**
+
+```
+unzip awscliv2.zip
+```
+
+### **Step 4 — Install AWS CLI**
+
+```
+sudo ./aws/install
+```
+
+### **Step 5 — Verify Installation**
+
+```
+aws --version
+```
+
+Expected output:
+
+```
+aws-cli/2.x.x
+```
+
+### **Command Explanation**
+
+| Command       | Purpose                          |
+| ------------- | -------------------------------- |
+| curl          | Downloads the AWS CLI installer  |
+| unzip         | Extracts the downloaded ZIP file |
+| ./aws/install | Executes the installation script |
+| aws --version | Verifies AWS CLI installation    |
+
+**Why?**
+
+AWS CLI allows the Bootstrap Server to interact with AWS resources, verify IAM authentication and configure EKS cluster access.
+
+## **147. Install kubectl on Bootstrap Server**
+
+kubectl is a Kubernetes command-line client used to communicate with the Kubernetes API server.
+
+It allows us to manage:
+
+- Nodes
+- Pods
+- Deployments
+- Services
+- Namespaces
+- ConfigMaps
+- Secrets
+
+### **Step 1 — Download kubectl**
+
+The lecture uses Kubernetes version 1.27.1:
+
+```
+curl -O https://s3.us-west-2.amazonaws.com/amazon-eks/1.27.1/2023-04-19/bin/linux/amd64/kubectl
+```
+
+**Important:** This is the older lecture version. For actual implementation, download a kubectl version compatible with your selected EKS Kubernetes version.
+
+Official installation documentation:
+
+[https://docs.aws.amazon.com/eks/latest/userguide/install-kubectl.html](https://docs.aws.amazon.com/eks/latest/userguide/install-kubectl.html?utm_source=chatgpt.com)
+
+### **Step 2 — Provide Execution Permission**
+
+```
+chmod +x ./kubectl
+```
+
+### **Step 3 — Move kubectl to Executable Directory**
+
+```
+sudo mv kubectl /usr/local/bin/kubectl
+```
+
+### **Step 4 — Verify Installation**
+
+```
+kubectl version --client
+```
+
+**Why?**
+
+kubectl allows us to communicate with the Kubernetes cluster and manage application deployments.
+
+### **Example Commands**
+
+```
+kubectl get nodes
+kubectl get pods
+kubectl get services
+kubectl get deployments
+```
+
+These commands require access to a configured Kubernetes cluster.
+
+## **148. Install eksctl on Bootstrap Server**
+
+eksctl is a command-line utility used to create and manage Amazon EKS clusters.
+
+Without eksctl, we would need to manually configure several AWS resources, including networking, IAM roles, the EKS cluster and worker node groups.
+
+eksctl automates much of this process.
+
+### **Step 1 — Download and Extract eksctl**
+
+```
+curl --silent --location "https://github.com/eksctl-io/eksctl/releases/latest/download/eksctl_$(uname -s)_amd64.tar.gz" | tar xz -C /tmp
+```
+
+### **Step 2 — Verify Downloaded File**
+
+```
+cd /tmp
+ls -l
+```
+
+### **Step 3 — Move eksctl to Executable Directory**
+
+```
+sudo mv /tmp/eksctl /usr/local/bin/
+```
+
+### **Step 4 — Verify Installation**
+
+```
+eksctl version
+```
+
+**Why?**
+
+eksctl simplifies EKS cluster creation by automating the provisioning of AWS infrastructure and Kubernetes worker nodes.
+
+## **149. AWS CLI vs kubectl vs eksctl**
+
+| AWS CLI                     | kubectl                       | eksctl                            |
+| --------------------------- | ----------------------------- | --------------------------------- |
+| AWS management tool         | Kubernetes management tool    | EKS management tool               |
+| Interacts with AWS services | Interacts with Kubernetes API | Creates and manages EKS clusters  |
+| Manages AWS resources       | Manages Pods and Deployments  | Provisions cluster infrastructure |
+| Configures EKS access       | Manages Kubernetes workloads  | Creates worker node groups        |
+
+```
+AWS CLI
+    → Manage AWS Resources
+
+eksctl
+    → Create and Manage EKS Cluster
+
+kubectl
+    → Manage Resources Inside Kubernetes Cluster
+```
+
+## **150. Create IAM Role for Bootstrap Server**
+
+The Bootstrap Server requires AWS permissions to create and manage EKS infrastructure.
+
+Instead of storing permanent AWS access keys on the EC2 instance, we attach an IAM role.
+
+Navigate:
+
+```
+AWS Console
+    → IAM
+    → Roles
+    → Create Role
+```
+
+Configure:
+
+| Configuration       | Value                             |
+| ------------------- | --------------------------------- |
+| Trusted Entity Type | AWS Service                       |
+| Use Case            | EC2                               |
+| Role Name           | eksctl-score-role                 |
+| Permission Policy   | AdministratorAccess (lecture lab) |
+
+Click Create Role.
+
+### **What is an IAM Role?**
+
+An IAM role is an AWS identity containing permissions that can be assumed by an authorized service or principal.
+
+**Why?**
+
+The IAM role allows AWS CLI and eksctl to access AWS resources using temporary credentials without manually storing permanent access keys.
+
+**Security Note:** The lecture uses AdministratorAccess to simplify the lab. For production environments, use a least-privilege IAM policy containing only the permissions required for EKS and associated infrastructure management.
+
+## **151. Attach IAM Role to Bootstrap Server**
+
+Navigate:
+
+```
+AWS Console
+    → EC2
+    → Instances
+    → eks-bootstrap-server
+    → Actions
+    → Security
+    → Modify IAM Role
+```
+
+Select:
+
+```
+eksctl-score-role
+```
+
+Click Update IAM Role.
+
+### **How does IAM authentication work?**
+
+```
+EKS Bootstrap Server
+        ↓
+Attached IAM Role
+        ↓
+Temporary AWS Credentials
+        ↓
+AWS CLI / eksctl
+        ↓
+AWS Services
+```
+
+**Why?**
+
+AWS CLI automatically retrieves temporary credentials associated with the EC2 instance role.
+
+Therefore, we do not need to manually configure permanent AWS access keys using `aws configure`.
+
+## **152. Verify AWS IAM Authentication**
+
+Connect to the Bootstrap Server and execute:
+
+```
+aws sts get-caller-identity
+```
+
+Expected output structure:
+
+```
+{
+    "UserId": "EXAMPLE_ROLE_SESSION_ID",
+    "Account": "123456789012",
+    "Arn": "arn:aws:sts::123456789012:assumed-role/eksctl-score-role/SESSION_NAME"
+}
+```
+
+### **Output Explanation**
+
+| Field   | Purpose                                            |
+| ------- | -------------------------------------------------- |
+| UserId  | Identifies the AWS identity session                |
+| Account | AWS account ID                                     |
+| Arn     | Amazon Resource Name of the authenticated identity |
+
+**Why?**
+
+To verify that the Bootstrap Server is successfully authenticated with AWS using the attached IAM role.
+
+## **153. Create Amazon EKS Cluster Using eksctl**
+
+After installing AWS CLI, kubectl and eksctl, and configuring IAM permissions, we can create the Amazon EKS cluster.
+
+### **Cluster Configuration**
+
+| Configuration     | Value                  |
+| ----------------- | ---------------------- |
+| Cluster Name      | virtualtechbox-cluster |
+| AWS Region        | ap-south-1             |
+| Region Location   | Mumbai                 |
+| Worker Node Type  | t2.small               |
+| Worker Node Count | 3                      |
+
+### **EKS Cluster Creation Command**
+
+```
+eksctl create cluster --name virtualtechbox-cluster --region ap-south-1 --node-type t2.small --nodes 3
+```
+
+### **Command Explanation**
+
+| Parameter             | Purpose                                     |
+| --------------------- | ------------------------------------------- |
+| eksctl create cluster | Creates an Amazon EKS cluster               |
+| --name                | Defines the cluster name                    |
+| --region              | Specifies the AWS region                    |
+| --node-type           | Specifies the worker node EC2 instance type |
+| --nodes               | Defines the desired number of worker nodes  |
+
+**Why?**
+
+To provision the Kubernetes infrastructure required to deploy our containerized Java application.
+
+Cluster creation can take several minutes.
+
+**Note:** The `t2.small` instance type follows the lecture. Verify its compatibility and available resources before creating a new cluster. These instances may have insufficient memory for larger workloads.
+
+## **154. What Happens Internally During EKS Cluster Creation?**
+
+When we execute the `eksctl create cluster` command, eksctl automates the provisioning of the required AWS infrastructure.
+
+```
+eksctl create cluster
+          ↓
+AWS IAM Authentication
+          ↓
+CloudFormation Infrastructure Provisioning
+          ↓
+VPC and Subnet Configuration
+          ↓
+Security Group Configuration
+          ↓
+EKS Managed Control Plane
+          ↓
+Worker Node Group Creation
+          ↓
+EC2 Worker Nodes
+          ↓
+Nodes Join Kubernetes Cluster
+          ↓
+Kubernetes Access Configuration
+          ↓
+EKS Cluster Ready
+```
+
+### **AWS Resources Involved**
+
+| AWS Resource      | Purpose                               |
+| ----------------- | ------------------------------------- |
+| CloudFormation    | Automates infrastructure provisioning |
+| VPC               | Provides network infrastructure       |
+| Subnets           | Organizes resources within the VPC    |
+| Security Groups   | Controls network access               |
+| IAM Roles         | Provides required AWS permissions     |
+| EKS Control Plane | Manages Kubernetes cluster            |
+| EC2 Worker Nodes  | Runs application Pods                 |
+| Node Group        | Manages worker node capacity          |
+
+The exact resources created depend on the eksctl configuration.
+
+## **155. Understand Kubernetes kubeconfig**
+
+kubeconfig is a configuration file containing information required by kubectl to communicate with a Kubernetes cluster.
+
+It contains information such as:
+
+- Kubernetes API server endpoint.
+- Cluster information.
+- Authentication configuration.
+- Kubernetes contexts.
+
+The default configuration file is generally located at:
+
+```
+~/.kube/config
+```
+
+eksctl normally configures Kubernetes access after successful cluster creation.
+
+If required, we can update kubeconfig manually:
+
+```
+aws eks update-kubeconfig --region ap-south-1 --name virtualtechbox-cluster
+```
+
+Verify the current Kubernetes context:
+
+```
+kubectl config current-context
+```
+
+**Why?**
+
+kubectl needs cluster connection and authentication information before it can communicate with the Kubernetes API server.
+
+## **156. Verify EKS Cluster and Worker Nodes**
+
+After cluster creation completes, execute:
+
+```
+kubectl get nodes
+```
+
+Expected output:
+
+```
+NAME          STATUS   ROLES    AGE   VERSION
+worker-node1  Ready    <none>   5m    v1.xx
+worker-node2  Ready    <none>   5m    v1.xx
+worker-node3  Ready    <none>   5m    v1.xx
+```
+
+The actual node names and Kubernetes versions will differ.
+
+### **What does Ready mean?**
+
+Ready indicates that Kubernetes considers the worker node healthy and available to run workloads.
+
+### **Additional Verification Commands**
+
+```
+kubectl get nodes -o wide
+```
+
+Displays additional worker node information.
+
+```
+kubectl cluster-info
+```
+
+Displays Kubernetes control plane information.
+
+```
+kubectl get pods -A
+```
+
+Displays Pods across all namespaces.
+
+```
+kubectl get namespaces
+```
+
+Displays available Kubernetes namespaces.
+
+**Why?**
+
+To verify that the EKS cluster is accessible, worker nodes have joined successfully and Kubernetes system components are running.
+
+## **157. Kubernetes Worker Nodes vs Pods**
+
+| Worker Node                       | Pod                                 |
+| --------------------------------- | ----------------------------------- |
+| Machine inside Kubernetes cluster | Smallest deployable Kubernetes unit |
+| Provides CPU and memory           | Runs one or more containers         |
+| Can run multiple Pods             | Runs on a worker node               |
+| EC2 instance in our project       | Runs containerized application      |
+
+```
+EKS Cluster
+     |
+     ├── Worker Node 1
+     |       ├── Pod A
+     |       └── Pod B
+     |
+     ├── Worker Node 2
+     |       └── Pod C
+     |
+     └── Worker Node 3
+             ├── Pod D
+             └── Pod E
+```
+
+**Why use multiple worker nodes?**
+
+Multiple worker nodes provide additional computing capacity and allow Kubernetes to distribute application workloads across different machines.
+
+Three worker nodes do not necessarily mean three application Pods. The number of Pods depends on the application deployment configuration.
+
+## **158. Create Argo CD Namespace**
+
+Before installing Argo CD, we create a dedicated Kubernetes namespace.
+
+### **What is a Namespace?**
+
+A namespace is a logical partition used to organize and separate Kubernetes resources within a cluster.
+
+Example namespaces:
+
+| Namespace       | Purpose                              |
+| --------------- | ------------------------------------ |
+| default         | Default application resources        |
+| kube-system     | Kubernetes system components         |
+| kube-public     | Public cluster information           |
+| kube-node-lease | Node heartbeat information           |
+| argocd          | Argo CD components                   |
+| monitoring      | Monitoring components, if configured |
+
+### **Create Namespace**
+
+```
+kubectl create namespace argocd
+```
+
+### **Verify Namespace**
+
+```
+kubectl get namespaces
+```
+
+Expected output:
+
+```
+NAME              STATUS
+default           Active
+kube-system       Active
+kube-public       Active
+kube-node-lease   Active
+argocd            Active
+```
+
+**Why?**
+
+To organize Argo CD components separately from application workloads and simplify Kubernetes resource management.
+
+At this stage, only the namespace has been created. Argo CD installation will be performed in the next implementation phase.
+
+## **159. Complete AWS Infrastructure Architecture**
+
+Our project infrastructure now consists of the following components:
+
+| Server               | Instance Type | Responsibility                          |
+| -------------------- | ------------- | --------------------------------------- |
+| Jenkins Master       | t2.micro      | Pipeline management and scheduling      |
+| Jenkins Agent        | t2.micro      | Build, test, Docker and Trivy execution |
+| SonarQube Server     | t3.medium     | Static code analysis                    |
+| EKS Bootstrap Server | t2.micro      | EKS creation and administration         |
+| EKS Worker Node 1    | t2.small      | Runs Kubernetes workloads               |
+| EKS Worker Node 2    | t2.small      | Runs Kubernetes workloads               |
+| EKS Worker Node 3    | t2.small      | Runs Kubernetes workloads               |
+| EKS Control Plane    | AWS Managed   | Manages Kubernetes cluster              |
+
+These instance types follow our lecture-based lab configuration.
+
+Planned AWS infrastructure with a dedicated management server and three Kubernetes worker nodes. Application Pods are illustrative.
+
+## **160. How EKS Integrates with Our CI/CD Pipeline**
+
+Our Jenkins CI pipeline generates a versioned Docker image and publishes it to Docker Hub.
+
+Amazon EKS provides the Kubernetes environment where the application will eventually run.
+
+```
+Developer
+    ↓
+GitHub Application Repository
+    ↓
+Jenkins CI Pipeline
+    ↓
+Maven Build and Test
+    ↓
+SonarQube Analysis
+    ↓
+Quality Gate
+    ↓
+Docker Image Build
+    ↓
+Docker Hub Push
+    ↓
+Trivy Security Scan
+    ↓
+Jenkins CD Pipeline
+    ↓
+Update GitOps Repository
+    ↓
+Argo CD
+    ↓
+Amazon EKS Cluster
+    ↓
+Kubernetes Worker Nodes
+    ↓
+Application Pods
+```
+
+### **Responsibilities of Each Component**
+
+| Component         | Responsibility                             |
+| ----------------- | ------------------------------------------ |
+| Jenkins CI        | Builds, tests and scans application        |
+| Docker Hub        | Stores application Docker images           |
+| Jenkins CD        | Updates image version in GitOps repository |
+| GitOps Repository | Stores desired Kubernetes configuration    |
+| Argo CD           | Synchronizes Kubernetes manifests          |
+| Amazon EKS        | Runs containerized applications            |
+| Bootstrap Server  | Creates and administers EKS infrastructure |
+
+Jenkins CD, GitOps repository integration and Argo CD deployment represent upcoming implementation stages.
+
+## **161. Jenkins vs Argo CD vs Amazon EKS**
+
+| Jenkins                      | Argo CD                           | Amazon EKS                      |
+| ---------------------------- | --------------------------------- | ------------------------------- |
+| Automation server            | GitOps continuous delivery tool   | Managed Kubernetes service      |
+| Builds and tests application | Monitors GitOps repository        | Runs Kubernetes workloads       |
+| Creates Docker images        | Synchronizes Kubernetes manifests | Manages application Pods        |
+| Updates GitOps configuration | Deploys desired application state | Provides cluster infrastructure |
+
+```
+Jenkins
+    → Build Application and Prepare Deployment Configuration
+
+Argo CD
+    → Synchronize and Deploy Application
+
+Amazon EKS
+    → Run and Manage Application
+```
+
+## **162. EKS Cluster Troubleshooting**
+
+| Possible Issue                   | Verification                               |
+| -------------------------------- | ------------------------------------------ |
+| AWS CLI not found                | `aws --version`                            |
+| kubectl not found                | `kubectl version --client`                 |
+| eksctl not found                 | `eksctl version`                           |
+| AWS authentication failure       | `aws sts get-caller-identity`              |
+| IAM permission denied            | Verify attached IAM role and policies      |
+| Cluster creation failure         | Check CloudFormation stack events          |
+| EC2 worker node creation failure | Check instance availability and AWS quotas |
+| Kubernetes connection failure    | Verify kubeconfig and API endpoint access  |
+| Worker nodes NotReady            | `kubectl describe node NODE_NAME`          |
+| Kubernetes system Pod failure    | `kubectl get pods -A`                      |
+| Namespace not found              | `kubectl get namespaces`                   |
+
+**Why?**
+
+To identify infrastructure, authentication, networking and Kubernetes configuration issues during EKS cluster creation.
+
+## **163. EKS Resource Cleanup and AWS Cost Management**
+
+Amazon EKS and its associated AWS infrastructure can generate charges while running.
+
+Chargeable resources may include:
+
+- EKS Control Plane
+- EC2 Worker Nodes
+- EC2 Bootstrap Server
+- EBS Volumes
+- NAT Gateways
+- Load Balancers
+- Public IPv4 Addresses
+
+After completing the entire practical project, delete the EKS cluster if it is no longer required.
+
+```
+eksctl delete cluster --name virtualtechbox-cluster --region ap-south-1 --wait
+```
+
+Verify cluster deletion:
+
+```
+eksctl get cluster --region ap-south-1
+```
+
+Also verify the AWS Console for remaining resources.
+
+**Important:** Do not delete the cluster now if you want to continue with Argo CD installation and application deployment.
+
+## **164. Complete EKS Bootstrap and Cluster Creation Workflow**
+
+```
+Launch Bootstrap EC2 Instance
+            ↓
+Configure Security Group
+            ↓
+Connect Using SSH
+            ↓
+Update Ubuntu System
+            ↓
+Configure Hostname
+            ↓
+Install AWS CLI
+            ↓
+Install kubectl
+            ↓
+Install eksctl
+            ↓
+Create IAM Role
+            ↓
+Attach IAM Role to EC2
+            ↓
+Verify AWS Authentication
+            ↓
+Create Amazon EKS Cluster
+            ↓
+Provision Managed Control Plane
+            ↓
+Create Three Worker Nodes
+            ↓
+Verify Kubernetes Access
+            ↓
+Verify Worker Node Status
+            ↓
+Create Argo CD Namespace
+            ↓
+Ready for Argo CD Installation
+```
+
+## **165. Interview Explanation — EKS Bootstrap Server and AWS EKS Cluster Creation**
+
+After completing and verifying the practical implementation:
+I created a separate Ubuntu EC2 instance called `eks-bootstrap-server` to create and administer the Amazon EKS cluster.
+First, I configured the EC2 security group, connected to the server using SSH, updated the Ubuntu system and configured the hostname.
+After that, I installed AWS CLI, kubectl and eksctl. AWS CLI allows me to interact with AWS services, eksctl helps create and manage EKS clusters, and kubectl allows me to manage Kubernetes resources.
+I created an IAM role and attached it to the Bootstrap Server so that AWS CLI and eksctl could authenticate using temporary AWS credentials without storing permanent access keys.
+I verified AWS authentication using the `aws sts get-caller-identity` command.
+Then, I used eksctl to create an Amazon EKS cluster named `virtualtechbox-cluster` in the Mumbai region with three EC2 worker nodes.
+eksctl automated the provisioning of the required AWS networking infrastructure, managed Kubernetes control plane and worker node group.
+After cluster creation, I executed `kubectl get nodes` to verify that all three worker nodes had successfully joined the Kubernetes cluster and were in Ready status.
+Finally, I created a dedicated namespace called `argocd` to prepare the Kubernetes cluster for Argo CD installation.
+The purpose of this EKS cluster is to provide the Kubernetes infrastructure where our Dockerized Java application will be deployed through the upcoming GitOps-based continuous delivery pipeline.
+
