@@ -1730,3 +1730,1003 @@ After cluster creation, I executed `kubectl get nodes` to verify that all three 
 Finally, I created a dedicated namespace called `argocd` to prepare the Kubernetes cluster for Argo CD installation.
 The purpose of this EKS cluster is to provide the Kubernetes infrastructure where our Dockerized Java application will be deployed through the upcoming GitOps-based continuous delivery pipeline.
 
+
+
+Below is the continuation of your existing GitHub documentation, starting from **Section 166**, since your previous note ends at Section 165.
+
+# **PART 9 — Argo CD Installation, Access Configuration and EKS Cluster Integration**
+
+## **166. Introduction to Argo CD**
+
+After creating the Amazon EKS cluster and verifying the three Kubernetes worker nodes, the next step is to install and configure Argo CD.
+
+Argo CD is a GitOps-based continuous delivery tool used to deploy and manage applications on Kubernetes.
+
+It continuously compares the desired application configuration stored in Git with the actual configuration running inside Kubernetes.
+
+**Why?**
+
+To automate Kubernetes application deployment and maintain consistency between the Git repository and the EKS cluster.
+
+### **Argo CD Workflow**
+
+```
+GitOps Repository
+        ↓
+Kubernetes YAML Files
+        ↓
+Argo CD
+        ↓
+Compare Desired and Actual State
+        ↓
+Synchronize Configuration
+        ↓
+Amazon EKS Cluster
+        ↓
+Application Pods
+```
+
+## **167. What is GitOps?**
+
+GitOps is an approach where Git acts as the source of truth for application and infrastructure configuration.
+
+Instead of manually deploying applications using Kubernetes commands every time, we maintain Kubernetes configuration files inside a Git repository.
+
+Example:
+
+```
+GitOps-Repository/
+├── deployment.yaml
+├── service.yaml
+└── configmap.yaml
+```
+
+Argo CD monitors these configuration files and synchronizes them with the Kubernetes cluster.
+
+**Why?**
+
+- Automated application deployment.
+- Version-controlled infrastructure configuration.
+- Easier application rollback.
+- Consistency between Git and Kubernetes.
+- Reduced manual deployment activities.
+
+## **168. Verify Argo CD Namespace**
+
+In the previous implementation phase, we created a dedicated namespace for Argo CD.
+
+```
+kubectl create namespace argocd
+```
+
+Verify the namespace:
+
+```
+kubectl get namespaces
+```
+
+Expected output:
+
+```
+NAME              STATUS
+default           Active
+kube-system       Active
+kube-public       Active
+kube-node-lease   Active
+argocd            Active
+```
+
+If the namespace already exists, there is no need to create it again.
+
+**Why?**
+
+To organize Argo CD components separately from application workloads.
+
+## **169. Install Argo CD on Amazon EKS**
+
+Connect to the EKS Bootstrap Server.
+
+Execute the following command:
+
+```
+kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+```
+
+### **Command Explanation**
+
+| Component    | Purpose                                     |
+| ------------ | ------------------------------------------- |
+| kubectl      | Kubernetes command-line client              |
+| apply        | Creates or updates Kubernetes resources     |
+| -n argocd    | Specifies the target namespace              |
+| -f           | Specifies the configuration file or URL     |
+| install.yaml | Contains Argo CD installation configuration |
+
+**Why?**
+
+The official Argo CD installation manifest contains the Kubernetes resources required to run Argo CD inside our EKS cluster.
+
+**Note:** The lecture uses the `stable` manifest URL. For reproducible deployments, use a specific supported Argo CD release version.
+
+## **170. Argo CD Internal Components**
+
+After applying the installation manifest, Kubernetes creates several Argo CD components.
+
+| Component                 | Responsibility                                   |
+| ------------------------- | ------------------------------------------------ |
+| Argo CD Server            | Provides web interface and API                   |
+| Application Controller    | Compares desired and actual application state    |
+| Repository Server         | Retrieves and processes Git repository manifests |
+| Redis                     | Provides caching                                 |
+| Dex Server                | Supports authentication integrations             |
+| ApplicationSet Controller | Automates the creation of Argo CD Applications   |
+| Notifications Controller  | Provides application event notifications         |
+
+The exact components depend on the installation configuration and Argo CD version.
+
+### **Internal Architecture**
+
+```
+GitOps Repository
+        ↓
+Argo CD Repository Server
+        ↓
+Application Controller
+        ↓
+Kubernetes API Server
+        ↓
+Deployments and Services
+        ↓
+Application Pods
+```
+
+## **171. Verify Argo CD Pods**
+
+Execute:
+
+```
+kubectl get pods -n argocd
+```
+
+Expected output:
+
+```
+NAME                              READY   STATUS
+argocd-application-controller-0   1/1     Running
+argocd-dex-server-xxx             1/1     Running
+argocd-redis-xxx                  1/1     Running
+argocd-repo-server-xxx            1/1     Running
+argocd-server-xxx                 1/1     Running
+```
+
+Actual Pod names and counts may differ.
+
+### **Troubleshooting Commands**
+
+Describe a Pod:
+
+```
+kubectl describe pod <POD_NAME> -n argocd
+```
+
+Check Pod logs:
+
+```
+kubectl logs <POD_NAME> -n argocd
+```
+
+**Why?**
+
+To verify that the Argo CD components have been successfully created and their containers are running and ready.
+
+## **172. Install Argo CD CLI on Bootstrap Server**
+
+Argo CD provides both a web dashboard and a command-line interface.
+
+The Argo CD CLI allows us to manage:
+
+- Applications.
+- Kubernetes clusters.
+- Git repositories.
+- Synchronization operations.
+- Administrative configurations.
+
+### **Step 1 — Download Argo CD CLI**
+
+The lecture uses Argo CD CLI version 2.4.7.
+
+```
+sudo curl --silent --location -o /usr/local/bin/argocd https://github.com/argoproj/argo-cd/releases/download/v2.4.7/argocd-linux-amd64
+```
+
+### **Step 2 — Provide Execution Permission**
+
+```
+sudo chmod +x /usr/local/bin/argocd
+```
+
+### **Step 3 — Verify Installation**
+
+```
+argocd version --client
+```
+
+### **Command Explanation**
+
+| Command                 | Purpose                        |
+| ----------------------- | ------------------------------ |
+| curl                    | Downloads the CLI binary       |
+| --silent                | Suppresses download progress   |
+| --location              | Follows URL redirects          |
+| -o                      | Specifies the destination file |
+| chmod +x                | Provides execution permission  |
+| argocd version --client | Verifies CLI installation      |
+
+**Why?**
+
+To manage Argo CD directly from the EKS Bootstrap Server using terminal commands.
+
+**Important:** Version 2.4.7 is an older lecture version. For actual implementation, install a CLI version compatible with your Argo CD server.
+
+## **173. kubectl vs eksctl vs Argo CD CLI**
+
+| kubectl                          | eksctl                            | Argo CD CLI                   |
+| -------------------------------- | --------------------------------- | ----------------------------- |
+| Kubernetes management tool       | EKS management tool               | Argo CD management tool       |
+| Manages Kubernetes resources     | Creates EKS clusters              | Manages GitOps applications   |
+| Manages Pods and Services        | Creates worker node groups        | Registers Kubernetes clusters |
+| Communicates with Kubernetes API | Interacts with AWS infrastructure | Communicates with Argo CD API |
+
+```
+eksctl
+    → Create Kubernetes Infrastructure
+
+kubectl
+    → Manage Kubernetes Resources
+
+argocd
+    → Manage GitOps Deployment
+```
+
+## **174. Expose Argo CD Server Using AWS Load Balancer**
+
+By default, the Argo CD server is accessible internally through a Kubernetes Service.
+
+To access the Argo CD dashboard from our local browser, we change the Service type to `LoadBalancer`.
+
+Execute:
+
+```
+kubectl patch svc argocd-server -n argocd -p '{"spec": {"type": "LoadBalancer"}}'
+```
+
+### **Command Explanation**
+
+| Component     | Purpose                                 |
+| ------------- | --------------------------------------- |
+| kubectl patch | Updates an existing Kubernetes resource |
+| svc           | Represents Kubernetes Service           |
+| argocd-server | Specifies the Service name              |
+| -n argocd     | Specifies the namespace                 |
+| -p            | Provides the configuration patch        |
+| LoadBalancer  | Requests load balancer provisioning     |
+
+### **What Happens Internally?**
+
+```
+Argo CD Server Service
+        ↓
+Change Service Type to LoadBalancer
+        ↓
+AWS Cloud Integration
+        ↓
+AWS Load Balancer Provisioning
+        ↓
+Load Balancer DNS Name
+        ↓
+External Access to Argo CD
+```
+
+**Why?**
+
+To access the Argo CD dashboard and API from outside the Kubernetes cluster.
+
+The actual AWS Load Balancer type and whether it is public or private depend on the EKS configuration and load balancer integration.
+
+## **175. ClusterIP vs NodePort vs LoadBalancer**
+
+| ClusterIP               | NodePort                          | LoadBalancer                         |
+| ----------------------- | --------------------------------- | ------------------------------------ |
+| Internal cluster access | Access through a worker node port | Access through a load balancer       |
+| Default Service type    | Exposes a port on worker nodes    | Integrates with cloud load balancers |
+| Internal communication  | Useful for basic external access  | Provides a dedicated access endpoint |
+
+In our lecture, we use:
+
+```
+Argo CD Server
+       ↓
+LoadBalancer Service
+       ↓
+AWS Load Balancer
+       ↓
+Local Browser
+```
+
+**Security Note:** Argo CD is an administrative interface. Restrict access to trusted networks and IP addresses. For production, prefer private networking, proper TLS and secure authentication.
+
+## **176. Verify AWS Load Balancer**
+
+Execute:
+
+```
+kubectl get svc -n argocd
+```
+
+Expected output:
+
+```
+NAME            TYPE           EXTERNAL-IP
+argocd-server   LoadBalancer   abc123.ap-south-1.elb.amazonaws.com
+```
+
+Initially, the external endpoint may display:
+
+```
+<pending>
+```
+
+Wait until AWS completes Load Balancer provisioning.
+
+Execute again:
+
+```
+kubectl get svc argocd-server -n argocd
+```
+
+Copy the DNS name displayed under `EXTERNAL-IP`.
+
+**Why?**
+
+The Load Balancer DNS name provides the endpoint required to access the Argo CD dashboard and API.
+
+## **177. Retrieve Initial Argo CD Admin Password**
+
+Argo CD stores its initial administrator password inside a Kubernetes Secret.
+
+Secret name:
+
+```
+argocd-initial-admin-secret
+```
+
+Execute:
+
+```
+kubectl get secret argocd-initial-admin-secret -n argocd -o yaml
+```
+
+The password is stored in Base64-encoded format.
+
+### **What is a Kubernetes Secret?**
+
+A Kubernetes Secret is used to store sensitive information such as passwords, authentication tokens and credentials.
+
+### **What is Base64?**
+
+Base64 is an encoding format used to represent data.
+
+Base64 is not encryption.
+
+### **Retrieve and Decode Password**
+
+```
+kubectl get secret argocd-initial-admin-secret -n argocd -o jsonpath='{.data.password}' | base64 --decode
+```
+
+### **Command Explanation**
+
+| Component                   | Purpose                                      |
+| --------------------------- | -------------------------------------------- |
+| kubectl get secret          | Retrieves Kubernetes Secret                  |
+| argocd-initial-admin-secret | Specifies the Secret name                    |
+| -n argocd                   | Specifies the namespace                      |
+| jsonpath                    | Extracts the password field                  |
+| base64 --decode             | Converts encoded password into readable text |
+
+**Why?**
+
+To retrieve the initial administrator password required for Argo CD authentication.
+
+Never upload the actual password or Kubernetes Secret contents to GitHub.
+
+## **178. Access Argo CD Dashboard from Browser**
+
+Retrieve the Load Balancer DNS name:
+
+```
+kubectl get svc argocd-server -n argocd
+```
+
+Open the browser and enter:
+
+```
+https://<ARGOCD_LOAD_BALANCER_DNS>
+```
+
+Login using:
+
+| Configuration | Value                          |
+| ------------- | ------------------------------ |
+| Username      | admin                          |
+| Password      | Decoded initial admin password |
+
+After successful authentication, the Argo CD dashboard will appear.
+
+The browser may display a certificate warning if Argo CD uses a self-signed TLS certificate.
+
+**Why?**
+
+The Argo CD dashboard provides a graphical interface to manage Kubernetes applications, repositories, clusters and synchronization status.
+
+## **179. Change Initial Argo CD Admin Password**
+
+Navigate:
+
+```
+Argo CD Dashboard
+    → User Info
+    → Update Password
+```
+
+Enter the current password, provide a new password, confirm it and save.
+
+Log out and log in again using the new password.
+
+**Why?**
+
+The initial password is a bootstrap credential. Changing it helps protect the Argo CD administrator account.
+
+After verifying the new password, the initial password Secret can also be removed:
+
+```
+kubectl delete secret argocd-initial-admin-secret -n argocd
+```
+
+## **180. Login to Argo CD Using CLI**
+
+Connect to the EKS Bootstrap Server.
+
+Execute:
+
+```
+argocd login <ARGOCD_LOAD_BALANCER_DNS> --username admin
+```
+
+Enter the updated administrator password when prompted.
+
+For a lab environment using a self-signed certificate, the following command may be required:
+
+```
+argocd login <ARGOCD_LOAD_BALANCER_DNS> --username admin --insecure
+```
+
+### **Command Explanation**
+
+| Component         | Purpose                            |
+| ----------------- | ---------------------------------- |
+| argocd login      | Authenticates with Argo CD server  |
+| Load Balancer DNS | Specifies Argo CD server endpoint  |
+| --username admin  | Specifies administrator username   |
+| --insecure        | Skips TLS certificate verification |
+
+**Why?**
+
+CLI authentication allows us to manage Argo CD applications and Kubernetes clusters directly from the terminal.
+
+**Security Note:** Use `--insecure` only for controlled lab environments. Production environments should use trusted TLS certificates.
+
+## **181. Verify Existing Clusters in Argo CD**
+
+Execute:
+
+```
+argocd cluster list
+```
+
+Expected output:
+
+```
+SERVER                            NAME
+https://kubernetes.default.svc    in-cluster
+```
+
+### **What is in-cluster?**
+
+The `in-cluster` entry represents the Kubernetes cluster where Argo CD itself is running.
+
+Since we installed Argo CD inside our Amazon EKS cluster, this entry already represents our current EKS cluster.
+
+```
+Amazon EKS Cluster
+        |
+        ├── argocd Namespace
+        |       └── Argo CD Components
+        |
+        └── Application Namespaces
+                └── Application Workloads
+```
+
+**Why?**
+
+To verify which Kubernetes clusters are currently configured in Argo CD.
+
+## **182. Identify EKS Kubernetes Context**
+
+Before explicitly registering our EKS cluster with Argo CD, we need to identify its Kubernetes context.
+
+Execute:
+
+```
+kubectl config get-contexts
+```
+
+Expected output:
+
+```
+CURRENT   NAME
+*         <IDENTITY>@virtualtechbox-cluster.ap-south-1.eksctl.io
+```
+
+Verify the currently selected context:
+
+```
+kubectl config current-context
+```
+
+### **What is a Kubernetes Context?**
+
+A Kubernetes context combines three configuration elements:
+
+| Component | Purpose                           |
+| --------- | --------------------------------- |
+| Cluster   | Specifies Kubernetes cluster      |
+| User      | Specifies authentication identity |
+| Namespace | Specifies default namespace       |
+
+These configurations are stored inside the kubeconfig file.
+
+```
+~/.kube/config
+```
+
+**Why?**
+
+A Kubernetes context allows kubectl and other tools to identify and communicate with the correct Kubernetes cluster.
+
+## **183. Register EKS Cluster with Argo CD**
+
+Execute:
+
+```
+argocd cluster add <EKS_CONTEXT_NAME> --name virtualtechbox-eks-cluster
+```
+
+Replace `<EKS_CONTEXT_NAME>` with the actual context obtained from:
+
+```
+kubectl config get-contexts
+```
+
+### **Command Explanation**
+
+| Component                  | Purpose                                   |
+| -------------------------- | ----------------------------------------- |
+| argocd cluster add         | Registers Kubernetes cluster with Argo CD |
+| EKS_CONTEXT_NAME           | Specifies Kubernetes cluster context      |
+| --name                     | Assigns a custom cluster name             |
+| virtualtechbox-eks-cluster | Name displayed inside Argo CD             |
+
+**Why?**
+
+To explicitly register the Kubernetes cluster with Argo CD using an identifiable name and configure the required Kubernetes access.
+
+**Important:** Since Argo CD is already installed inside our EKS cluster, explicit registration is optional. The existing `in-cluster` destination can also be used for application deployment.
+
+We perform explicit registration here to follow the lecture.
+
+## **184. What Happens Internally During Cluster Registration?**
+
+When we execute the `argocd cluster add` command, Argo CD uses the Kubernetes context to communicate with the EKS API server.
+
+Depending on the configuration, it creates Kubernetes access resources such as:
+
+| Kubernetes Resource | Purpose                                   |
+| ------------------- | ----------------------------------------- |
+| ServiceAccount      | Provides an identity for Argo CD          |
+| ClusterRole         | Defines cluster-level permissions         |
+| ClusterRoleBinding  | Assigns permissions to the ServiceAccount |
+
+### **Cluster Registration Workflow**
+
+```
+Argo CD CLI
+        ↓
+Read Kubernetes Context
+        ↓
+Connect to EKS API Server
+        ↓
+Configure ServiceAccount
+        ↓
+Configure RBAC Permissions
+        ↓
+Register Cluster with Argo CD
+        ↓
+Argo CD Can Manage Kubernetes Resources
+```
+
+### **What is RBAC?**
+
+RBAC stands for Role-Based Access Control.
+
+It determines which Kubernetes resources an identity can access and which operations it can perform.
+
+**Why?**
+
+Argo CD requires Kubernetes permissions to create, update and synchronize application resources.
+
+**Security Note:** The default cluster registration process may grant broad permissions. Production environments should use least-privilege RBAC configurations.
+
+## **185. Verify EKS Cluster Registration**
+
+Execute:
+
+```
+argocd cluster list
+```
+
+Expected output:
+
+```
+SERVER                            NAME
+https://kubernetes.default.svc    in-cluster
+https://<EKS_API_SERVER>          virtualtechbox-eks-cluster
+```
+
+Navigate:
+
+```
+Argo CD Dashboard
+    → Settings
+    → Clusters
+```
+
+Verify that the registered EKS cluster appears in the dashboard.
+
+**Why?**
+
+To verify that Argo CD has registered the EKS cluster and has the necessary connection configuration.
+
+The `in-cluster` entry and `virtualtechbox-eks-cluster` may represent the same physical Kubernetes cluster.
+
+Registering a cluster with a different name does not create another EKS cluster.
+
+## **186. Verify Kubernetes Services**
+
+Display Services in the current namespace:
+
+```
+kubectl get svc
+```
+
+Display Argo CD Services:
+
+```
+kubectl get svc -n argocd
+```
+
+Display Services across all namespaces:
+
+```
+kubectl get svc -A
+```
+
+### **Command Explanation**
+
+| Command                   | Purpose                                 |
+| ------------------------- | --------------------------------------- |
+| kubectl get svc           | Displays Services in current namespace  |
+| kubectl get svc -n argocd | Displays Argo CD Services               |
+| kubectl get svc -A        | Displays Services across all namespaces |
+
+**Why?**
+
+To verify the Kubernetes Services created during Argo CD installation, including the LoadBalancer Service.
+
+## **187. Argo CD UI vs Argo CD CLI**
+
+| Argo CD UI                        | Argo CD CLI                            |
+| --------------------------------- | -------------------------------------- |
+| Graphical web interface           | Command-line interface                 |
+| Accessed through browser          | Accessed through terminal              |
+| Displays application health       | Retrieves application status           |
+| Manages repositories and clusters | Registers repositories and clusters    |
+| Supports manual synchronization   | Supports command-based synchronization |
+| Useful for visual monitoring      | Useful for automation                  |
+
+Example CLI commands:
+
+```
+argocd cluster list
+argocd app list
+argocd repo list
+```
+
+Both interfaces communicate with the Argo CD API server.
+
+## **188. Desired State vs Actual State**
+
+Argo CD continuously compares two application states.
+
+| Desired State                        | Actual State                            |
+| ------------------------------------ | --------------------------------------- |
+| Configuration stored in Git          | Configuration running inside Kubernetes |
+| Defines expected application version | Represents current application version  |
+| Contains Kubernetes YAML files       | Contains running Kubernetes resources   |
+| Source of truth                      | Live cluster state                      |
+
+Example:
+
+```
+GitOps Repository
+    Docker Image: user-registration-service:1.0.0-5
+
+Amazon EKS Cluster
+    Docker Image: user-registration-service:1.0.0-4
+```
+
+Argo CD detects that the application configuration is different.
+
+```
+Desired State != Actual State
+             ↓
+         OutOfSync
+             ↓
+     Argo CD Synchronization
+             ↓
+Desired State == Actual State
+             ↓
+           Synced
+```
+
+Synchronization can happen automatically when automated sync is enabled, or manually through the UI or CLI.
+
+**Why?**
+
+To maintain consistency between the application configuration stored in Git and the application running inside Kubernetes.
+
+## **189. Argo CD Synchronization and Health Status**
+
+Argo CD provides synchronization and health information about applications.
+
+### **Synchronization Status**
+
+| Status    | Meaning                                                 |
+| --------- | ------------------------------------------------------- |
+| Synced    | Git configuration matches live Kubernetes configuration |
+| OutOfSync | Git configuration differs from live configuration       |
+| Unknown   | Argo CD cannot determine synchronization status         |
+
+### **Health Status**
+
+| Status      | Meaning                                        |
+| ----------- | ---------------------------------------------- |
+| Healthy     | Application resources are healthy              |
+| Progressing | Application resources are still being prepared |
+| Degraded    | Application resources have health issues       |
+| Missing     | Expected Kubernetes resources are missing      |
+| Unknown     | Resource health cannot be determined           |
+
+**Why?**
+
+Synchronization status tells us whether the desired configuration has been applied, while health status tells us whether the application resources are functioning properly.
+
+These statuses will become relevant when we deploy RegisterApp in the upcoming phase.
+
+## **190. Complete Argo CD Infrastructure Architecture**
+
+```
+Local System
+      |
+      ├── SSH Connection
+      |       |
+      |       └── EKS Bootstrap Server
+      |               ├── AWS CLI
+      |               ├── eksctl
+      |               ├── kubectl
+      |               └── Argo CD CLI
+      |
+      └── Browser (HTTPS)
+              |
+              v
+       AWS Load Balancer
+              |
+              v
+       argocd-server Service
+              |
+              v
+       Amazon EKS Cluster
+              |
+              ├── Managed Control Plane
+              |
+              ├── Worker Node 1
+              ├── Worker Node 2
+              ├── Worker Node 3
+              |
+              └── argocd Namespace
+                      ├── Argo CD Server
+                      ├── Application Controller
+                      ├── Repository Server
+                      ├── Redis
+                      ├── Dex Server
+                      └── Other Argo CD Components
+```
+
+Argo CD components run as Kubernetes Pods on the available worker nodes.
+
+The EKS Bootstrap Server is used only for cluster administration and configuration.
+
+## **191. Jenkins vs Docker Hub vs Argo CD vs EKS**
+
+| Component            | Responsibility                                 |
+| -------------------- | ---------------------------------------------- |
+| Jenkins CI           | Builds, tests and scans application            |
+| Docker Hub           | Stores versioned Docker images                 |
+| Jenkins CD           | Updates image tag in GitOps repository         |
+| GitOps Repository    | Stores Kubernetes configuration                |
+| Argo CD              | Synchronizes Git configuration with Kubernetes |
+| Amazon EKS           | Runs containerized applications                |
+| EKS Bootstrap Server | Manages Kubernetes infrastructure              |
+
+```
+Jenkins
+    → Build and Prepare Application
+
+Docker Hub
+    → Store Application Image
+
+GitOps Repository
+    → Store Desired Application Configuration
+
+Argo CD
+    → Synchronize Application Configuration
+
+Amazon EKS
+    → Run Containerized Application
+```
+
+Jenkins CD and GitOps repository integration are upcoming implementation tasks.
+
+## **192. Complete CI/CD Pipeline Architecture**
+
+```
+Developer
+    ↓
+GitHub Application Repository
+    ↓
+Jenkins CI Pipeline
+    ↓
+Workspace Cleanup
+    ↓
+Source Code Checkout
+    ↓
+Maven Build
+    ↓
+Application Testing
+    ↓
+SonarQube Analysis
+    ↓
+Quality Gate
+    ↓
+Docker Image Build
+    ↓
+Docker Hub Push
+    ↓
+Trivy Security Scan
+    ↓
+Jenkins CD Pipeline
+    ↓
+Update Docker Image Tag
+    ↓
+GitOps Repository
+    ↓
+Argo CD
+    ↓
+Kubernetes Manifest Synchronization
+    ↓
+Amazon EKS Cluster
+    ↓
+Application Pods
+    ↓
+Slack / Email Notification
+```
+
+At this stage, the infrastructure for Argo CD and EKS deployment has been covered. Application deployment and notification integration are still pending.
+
+## **193. Argo CD Troubleshooting**
+
+| Possible Issue                | Verification                                         |
+| ----------------------------- | ---------------------------------------------------- |
+| Argo CD Pods not running      | `kubectl get pods -n argocd`                         |
+| Pod startup failure           | `kubectl describe pod POD_NAME -n argocd`            |
+| Argo CD component error       | `kubectl logs POD_NAME -n argocd`                    |
+| LoadBalancer endpoint pending | Check Service events and AWS configuration           |
+| Dashboard not accessible      | Verify Load Balancer, networking and security groups |
+| Initial password not found    | Verify initial administrator Secret                  |
+| CLI command not found         | `argocd version --client`                            |
+| CLI authentication failure    | Verify server endpoint and credentials               |
+| TLS certificate error         | Verify certificate configuration                     |
+| Kubernetes context not found  | `kubectl config get-contexts`                        |
+| Cluster registration failure  | Verify Kubernetes access and RBAC permissions        |
+| Cluster connection failure    | Verify Kubernetes API connectivity                   |
+
+**Why?**
+
+To identify and resolve Argo CD installation, authentication, networking and Kubernetes integration issues.
+
+## **194. Complete Argo CD Installation Workflow**
+
+```
+Connect to EKS Bootstrap Server
+            ↓
+Verify argocd Namespace
+            ↓
+Apply Argo CD Installation YAML
+            ↓
+Verify Argo CD Pods
+            ↓
+Install Argo CD CLI
+            ↓
+Change Service Type to LoadBalancer
+            ↓
+Verify AWS Load Balancer
+            ↓
+Retrieve Initial Admin Password
+            ↓
+Decode Base64 Password
+            ↓
+Access Argo CD Dashboard
+            ↓
+Change Admin Password
+            ↓
+Login Through Argo CD CLI
+            ↓
+List Existing Clusters
+            ↓
+Identify Kubernetes Context
+            ↓
+Register EKS Cluster
+            ↓
+Verify Cluster Registration
+            ↓
+Verify Kubernetes Services
+            ↓
+Ready for GitOps Application Deployment
+```
+
+## **195. Interview Explanation — Argo CD Installation and EKS Cluster Integration**
+
+After completing and verifying the practical implementation:
+I installed Argo CD on my Amazon EKS cluster to implement GitOps-based continuous delivery for our containerized Java application.
+First, I verified the dedicated `argocd` namespace and installed Argo CD using the official Kubernetes installation manifest.
+After installation, I verified that the Argo CD components were running successfully using the `kubectl get pods -n argocd` command.
+I installed the Argo CD CLI on the EKS Bootstrap Server to manage Argo CD applications and Kubernetes clusters through terminal commands.
+By default, the Argo CD server was accessible internally through a Kubernetes Service. I changed the Service type to LoadBalancer, which allowed AWS to provision a load balancer for accessing the Argo CD dashboard.
+I retrieved the initial administrator password from the Kubernetes Secret, decoded it using Base64, accessed the Argo CD dashboard and changed the initial password.
+After that, I authenticated through the Argo CD CLI, identified the EKS Kubernetes context using `kubectl config get-contexts` and explicitly registered the EKS cluster using the `argocd cluster add` command.
+I verified the cluster registration using `argocd cluster list` and checked the registered cluster inside the Argo CD dashboard.
+The purpose of Argo CD in our project is to monitor the GitOps repository, compare the desired application configuration with the actual Kubernetes configuration and synchronize the changes with Amazon EKS.
+This prepares our infrastructure for automated GitOps-based application deployment.
+
+
+
